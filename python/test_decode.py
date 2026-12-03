@@ -115,6 +115,34 @@ class Format6(unittest.TestCase):
         self.assertAlmostEqual(d["luminosity"], 65535.0, places=1)
         self.assertTrue(d["calibrating"])
 
+    def test_invalid(self):
+        # Every "not available" pattern; flags 0xFF also sets the VOC/NOX low bits (-> 0x1FF).
+        d = decode("068000" + "FF" * 17)
+        for k in ("temperature", "humidity", "pressure", "pm25", "co2", "voc", "nox",
+                  "luminosity", "mac", "macTail"):
+            self.assertIsNone(d[k], k)
+        self.assertEqual(d["sequence"], 255)       # 8-bit counter, no sentinel
+
+    def test_voc_nox_low_bits_from_flags(self):
+        base = "06170C5668C79E007000C90501D9FFCD%02X4C884F"
+        d = decode(base % 0x40)
+        self.assertEqual((d["voc"], d["nox"]), (11, 2))
+        d = decode(base % 0x80)
+        self.assertEqual((d["voc"], d["nox"]), (10, 3))
+        self.assertFalse(d["calibrating"])
+
+    def test_inside_advertisement(self):
+        payload = "06170C5668C79E007000C90501D9FFCD004C884F"
+        d = decode("020106" + "17FF9904" + payload)
+        self.assertEqual(d["format"], 6)
+        self.assertEqual(d["co2"], 201)
+        self.assertIsNone(d["mac"])
+        self.assertEqual(d["macTail"], "4C:88:4F")
+
+    def test_negative_temperature(self):
+        d = decode("06FC185668C79E007000C90501D9FFCD004C884F")     # 0xFC18 = -1000
+        self.assertAlmostEqual(d["temperature"], -5.0)
+
 
 class ExtendedV1(unittest.TestCase):
     def test_valid(self):
@@ -150,6 +178,18 @@ class ExtendedV1(unittest.TestCase):
                   "co2", "voc", "nox", "luminosity", "sequence", "mac"):
             self.assertIsNone(d[k], k)
 
+    def test_voc_nox_low_bits_from_flags(self):
+        base = "E1170C5668C79E0065007004BD11CA00C90A0213E0ACFFFFFFDECDEE%02XFFFFFFFFFFCBB8334C884F"
+        d = decode(base % 0x41)
+        self.assertEqual((d["voc"], d["nox"]), (21, 4))
+        self.assertTrue(d["calibrating"])
+        d = decode(base % 0x80)
+        self.assertEqual((d["voc"], d["nox"]), (20, 5))
+        self.assertFalse(d["calibrating"])
+
+    def test_short_payload_rejected(self):
+        self.assertIsNone(try_decode("E1170C5668C79E0065007004BD11CA00C90A0213E0AC"))
+
     def test_inside_extended_advertisement(self):
         payload = "E1170C5668C79E0065007004BD11CA00C90A0213E0ACFFFFFFDECDEE01FFFFFFFFFFCBB8334C884F"
         adv = "020106" + "2BFF9904" + payload
@@ -161,6 +201,16 @@ class Misc(unittest.TestCase):
         self.assertIsNone(try_decode("nothex"))
         self.assertIsNone(try_decode("0201061BFF9904FF00"))
         self.assertIsNone(try_decode(""))
+        self.assertIsNone(try_decode(None))
+        self.assertIsNone(try_decode("0512FC"))                     # too short
+        self.assertIsNone(try_decode("051"))                        # odd number of hex digits
+        self.assertIsNone(try_decode("03" + "00" * 13))             # old format 3: unsupported
+
+    def test_hex_prefix_spaces_and_bytes(self):
+        d = decode("0x05 12FC 5394 C37C 0004 FFFC 040C AC36 4200 CDCB B833 4C88 4F")
+        self.assertAlmostEqual(d["temperature"], 24.3)
+        d = decode(bytes.fromhex("0512FC5394C37C0004FFFC040CAC364200CDCBB8334C884F"))
+        self.assertEqual(d["mac"], MAC)
 
     def test_payload_length(self):
         self.assertEqual(len(find_payload("0512FC5394C37C0004FFFC040CAC364200CDCBB8334C884F00")), 24)
@@ -170,6 +220,16 @@ class Misc(unittest.TestCase):
         b = {"format": 5, "sequence": 2}
         pts = dedupe([(20, a), (10, a), (30, b), (40, {"format": 5, "sequence": None})])
         self.assertEqual([p[0] for p in pts], [10, 30, 40])
+
+    def test_dedupe_keeps_wrapped_sequence(self):
+        # Format 06 counts to 255 and wraps: the same number minutes apart is a new reading.
+        a = {"format": 6, "sequence": 7}
+        pts = dedupe([(0, a), (5, a), (600, a), (610, a), (1200, a)])
+        self.assertEqual([p[0] for p in pts], [0, 600, 1200])
+
+    def test_dedupe_formats_apart(self):
+        pts = dedupe([(0, {"format": 5, "sequence": 1}), (1, {"format": 0xE1, "sequence": 1})])
+        self.assertEqual(len(pts), 2)
 
 
 if __name__ == "__main__":

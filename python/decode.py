@@ -200,17 +200,23 @@ def try_decode(raw):
         return None
 
 
-def dedupe(points):
-    """points: [(timestamp, decoded)] -> same, one per measurement sequence.
-    Keeps the earliest timestamp of each (format, sequence); points without a
-    sequence number are kept as they are."""
-    seen = set()
+# Seconds within which the same (format, sequence) counts as one measurement
+# relayed by several gateways. Sequence numbers wrap (format 06 after 256
+# measurements, 05 after 65536), so equal numbers further apart are new readings.
+DEDUPE_WINDOW = 60
+
+
+def dedupe(points, window=DEDUPE_WINDOW):
+    """points: [(timestamp, decoded)] -> same, sorted by time, relayed copies dropped.
+    A point is a copy when the same (format, sequence) was kept less than
+    `window` seconds earlier; points without a sequence number are kept."""
+    kept_at = {}
     out = []
     for ts, d in sorted(points, key=lambda p: p[0]):
-        key = (d.get("format"), d.get("sequence"))
         if d.get("sequence") is not None:
-            if key in seen:
+            key = (d.get("format"), d.get("sequence"))
+            if key in kept_at and ts - kept_at[key] < window:
                 continue
-            seen.add(key)
+            kept_at[key] = ts
         out.append((ts, d))
     return out
