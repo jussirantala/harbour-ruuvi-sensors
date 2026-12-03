@@ -84,19 +84,18 @@ Delete the file to return to the real account.
 - Free-plan sensors have no history; the card says so instead of drawing a graph.
 - Temperatures are shown in °C only.
 
-### Ruuvi Cloud API: assumed, not verified
+### Ruuvi Cloud API
 
-The app has not yet been run against the live Ruuvi Cloud with a real account. The following comes from
-Ruuvi's documentation and is untested; expect fixes after the first real sign-in.
+What the app uses, as documented by Ruuvi.
 
-| Item | Assumed |
+| Item | Details |
 |---|---|
 | Endpoints on `https://network.ruuvi.com` | `POST /register` (`{"email"}`); `GET /verify?token=&email=` returning `accessToken` and `email`; `GET /user`; `GET /sensors-dense?measurements=true&alerts=true&sharedToMe=true`; `GET /get?sensor=&since=&limit=&sort=desc&mode=sparse` (history) |
 | Response envelope | `{"result": "success", "data": …}` or `{"result": "error", "error", "code", "sub_code"}` |
 | Error codes | `ER_UNAUTHORIZED`, `ER_THROTTLED`, `ER_SUB_INVALID_CODE`, `ER_SUB_CODE_USED`, `ER_SUB_CODE_EXPIRED`, `ER_SUB_TOO_MANY_ATTEMPTS` |
 | Sensor fields | `sensor`, `name`, `owner`, `offsetTemperature` (°C), `offsetHumidity` (%RH), `offsetPressure` (Pa), `subscription.maxHistoryDays`, `alerts[]` (`type`, `min`, `max`, `enabled`, `triggered`, `triggeredAt`, `description`; pressure limits in Pa) |
 | Measurement fields | `timestamp` (Unix seconds), `data` (raw advertisement as hex), `rssi`, `gwmac` |
-| Unknown | How many points `mode=sparse` returns; the server's maximum `limit` |
+| Not documented | How many points `mode=sparse` returns; the server's maximum `limit` |
 
 Unexpected shapes and missing fields are tolerated (the value shows as "—" instead of crashing), but a
 renamed field still shows up as missing data. To check the raw answers:
