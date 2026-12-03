@@ -107,13 +107,16 @@ class BackendTest(unittest.TestCase):
         backend.send = lambda *a: events.append(a)
         api2 = FakeApi()
         b2 = backend.Backend(backend.Store(self.dir), api2)
-        b2.thread = object()                                     # do not start the worker
+        b2._run = lambda: None                                   # no real worker thread
         b2.start()
         self.assertEqual(api2.calls, [])
+        published = [e for e in events if e[0] == "sensors"]
+        self.assertEqual(published[0][1][0]["name"], "Sauna")
+        self.assertTrue(published[0][2])
 
     def test_unauthorized_goes_to_pairing(self):
         self.api.token = "T"
-        self.b.store.save("token.json", {"token": "T"}, private=True)
+        self.b.store.save("token.json", {"token": "T"})
         self.api.fail = client.ApiError(401, "ER_UNAUTHORIZED", "no")
         self.b._job_refresh(True)
         self.assertEqual(self.ev("state")[-1][1], "pairing")
@@ -137,6 +140,132 @@ class BackendTest(unittest.TestCase):
         h = self.ev("history")[-1]
         self.assertEqual(h[2:4], ("humidity", 168))
         self.assertEqual(len(h[4]["buckets"]), 28)
+
+    def test_files_private(self):
+        open(os.path.join(self.dir, "cache.json.tmp"), "w").close()
+        os.chmod(os.path.join(self.dir, "cache.json.tmp"), 0o644)     # stale temp file
+        self.api.token = "T"
+        self.b._job_refresh(True)
+        self.b.set_setting("applyOffsets", False)
+        self.b._save_token()
+        for name in ("token.json", "cache.json", "settings.json"):
+            mode = stat.S_IMODE(os.stat(os.path.join(self.dir, name)).st_mode)
+            self.assertEqual(mode, 0o600, name)
+        sub = os.path.join(self.dir, "new")
+        backend.Store(sub).save("x.json", {})
+        self.assertEqual(stat.S_IMODE(os.stat(sub).st_mode) & 0o077, 0)
+
+    def test_start_queues_first_refresh(self):
+        self.b.store.save("token.json", {"token": "T", "email": "me@example.com"})
+        self.b._run = lambda: None                              # no real worker thread
+        self.b.start()
+        self.assertEqual(self.api.token, "T")
+        self.assertEqual(self.ev("state")[-1][1], "loading")
+        self.assertEqual(self.b.jobs.get_nowait(), ("tick",))
+        self.b._job_tick()
+        self.assertIn("dense", self.api.calls)
+        self.assertEqual(self.ev("state")[-1][1], "ok")
+
+    def test_start_with_corrupt_files(self):
+        for name, text in (("token.json", "[1]"), ("cache.json", "{not json"),
+                           ("settings.json", "\"x\"")):
+            with open(os.path.join(self.dir, name), "w") as f:
+                f.write(text)
+        self.b._run = lambda: None
+        self.b.start()
+        self.assertIsNone(self.api.token)
+        self.assertEqual(self.ev("state")[-1][1], "pairing")
+        self.assertEqual(self.b.settings, backend.DEFAULT_SETTINGS)
+
+    def test_offline_without_cache(self):
+        self.api.token = "T"
+        self.api.fail = client.NetworkError("down")
+        self.b._job_refresh(True)
+        state = self.ev("state")[-1]
+        self.assertEqual(state[1], "offline")
+        self.assertIn("no data yet", state[2])
+        self.assertEqual(self.ev("sensors"), [])
+        self.assertEqual(self.ev("busy")[-1], ("busy", False))
+
+    def test_server_error_keeps_cards_marked_cached(self):
+        self.api.token = "T"
+        self.b._job_refresh(True)
+        self.api.fail = client.ApiError(400, "ER_INVALID_FORMAT", "bad")
+        self.b._job_refresh(True)
+        self.assertEqual(self.ev("state")[-1][1:], ("offline", "Error: bad"))
+        self.assertTrue(self.ev("sensors")[-1][2])
+        self.assertEqual(len(self.ev("sensors")[-1][1]), 1)
+
+    def test_refresh_resumes_after_rate_limit(self):
+        self.api.token = "T"
+        self.api.fail = client.ApiError(429, "ER_THROTTLED", "slow")
+        self.b._job_refresh(False)
+        self.api.fail = None
+        self.b.limited_until = self.b.next_refresh = time.time() - 1
+        self.b._job_tick()
+        self.assertEqual(self.ev("state")[-1][1], "ok")
+
+    def test_inactive_app_does_not_poll(self):
+        self.api.token = "T"
+        self.b.state = "ok"
+        self.b.set_active(False)
+        self.b._job_tick()
+        self.assertEqual(self.api.calls, [])
+
+    def test_unexpected_dense_shape(self):
+        self.api.token = "T"
+        self.api.sensors_dense = lambda: ["not", "a", "dict"]
+        self.b._job_refresh(True)
+        self.assertEqual(self.ev("sensors")[-1][1], [])
+        self.assertEqual(self.ev("state")[-1][1], "ok")
+        self.assertIn("0 sensors", self.ev("state")[-1][2])
+
+    def test_bad_token_keeps_old_one(self):
+        self.api.token = "OLD"
+        self.api.fail = client.ApiError(401, "ER_UNAUTHORIZED", "Bad token")
+        self.b._job_token("NEW")
+        self.assertEqual(self.api.token, "OLD")
+        self.assertEqual(self.ev("pairing")[-1][1:], ("error", "Token not accepted: Bad token"))
+
+    def test_token_sign_in(self):
+        self.b._job_token("PASTED")
+        self.assertEqual(self.ev("pairing")[-1][1], "done")
+        self.assertEqual(self.ev("user")[0], ("user", "me@example.com"))
+        self.assertEqual(self.b.store.load("token.json", {})["token"], "PASTED")
+
+    def test_sign_in_input_checks(self):
+        self.b._job_register("not-an-email")
+        self.b._job_token("")
+        self.assertEqual([e[1] for e in self.ev("pairing")], ["error", "error"])
+        self.assertEqual(self.api.calls, [])
+        self.api.fail = client.NetworkError("down")
+        self.b._job_register("me@example.com")
+        self.assertIn("No connection", self.ev("pairing")[-1][2])
+
+    def test_history_on_free_plan_and_offline(self):
+        self.api.token = "T"
+        self.b.settings["cardGraphs"] = False
+        self.b._job_refresh(True)
+        mac = "CB:B8:33:4C:88:4F"
+        self.b.cache["dense"]["sensors"][0]["subscription"] = {"maxHistoryDays": 0}
+        self.b._job_history(mac, "temperature", 24)
+        self.assertEqual(self.ev("history")[-1][4]["note"], "No history on this plan")
+        self.assertNotIn("history", self.api.calls)
+        self.b.cache["dense"]["sensors"][0]["subscription"] = {"maxHistoryDays": 10}
+        self.api.fail = client.NetworkError("down")
+        self.b._job_history(mac, "temperature", 24)
+        self.assertEqual(self.ev("history")[-1][4]["note"], "Offline")
+
+    def test_setting_republishes(self):
+        self.api.token = "T"
+        self.b._job_refresh(True)
+        n = len(self.ev("sensors"))
+        self.b.set_setting("cardGraphs", False)
+        self.b.set_setting("unknown", 1)
+        self.assertEqual(len(self.ev("sensors")), n + 1)
+        self.assertEqual(self.ev("sensors")[-1][1][0]["sparkNote"], "")
+        self.assertEqual(self.b.store.load("settings.json", {}),
+                         {"applyOffsets": True, "cardGraphs": False})
 
     def test_sign_out(self):
         self.api.token = "T"

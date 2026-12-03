@@ -50,7 +50,7 @@ def hm(ts):
 
 
 class Store:
-    """JSON files in the app's private data dir; token.json is mode 0600."""
+    """JSON files in the app's private data dir, all mode 0600 (token, account email, cache)."""
 
     def __init__(self, base=DATA_DIR):
         self.base = base
@@ -61,14 +61,16 @@ class Store:
     def load(self, name, default):
         try:
             with open(self.path(name)) as f:
-                return json.load(f)
+                obj = json.load(f)
         except (OSError, ValueError):
             return default
+        return obj if type(obj) is type(default) else default
 
-    def save(self, name, obj, private=False):
-        os.makedirs(self.base, exist_ok=True)
+    def save(self, name, obj):
+        os.makedirs(self.base, mode=0o700, exist_ok=True)
         tmp = self.path(name + ".tmp")
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600 if private else 0o644)
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        os.fchmod(fd, 0o600)            # also when a stale .tmp with other bits exists
         with os.fdopen(fd, "w") as f:
             json.dump(obj, f, ensure_ascii=False)
         os.replace(tmp, self.path(name))
@@ -117,6 +119,7 @@ class Backend:
             self._set_state("pairing", "Not signed in")
         self.thread = threading.Thread(target=self._run, daemon=True)
         self.thread.start()
+        self.jobs.put(("tick",))         # first refresh now, not after the 15 s idle timeout
 
     def set_active(self, active):
         self.active = bool(active)
@@ -195,6 +198,8 @@ class Backend:
                 self._refresh_sparks(force)
         except client.ApiError as e:
             self._api_error(e)
+            if self.cache.get("dense"):
+                self._publish(cached=True)
         except client.NetworkError as e:
             self.next_refresh = time.time() + REFRESH_OFFLINE
             ts = self.cache.get("ts")
@@ -210,8 +215,7 @@ class Backend:
         changed = False
         for s in self._sensors():
             mac = s.get("sensor")
-            days = (s.get("subscription") or {}).get("maxHistoryDays")
-            if not mac or days == 0:
+            if not mac or cards.history_days(s) == 0:
                 continue
             old = sparks.get(mac)
             if old and not force and time.time() - old.get("fetched", 0) < SPARK_EVERY:
@@ -241,18 +245,20 @@ class Backend:
             return have[2]
         d = self.api.history(mac, now - hours * 3600, limit=HISTORY_LIMIT)
         pts = []
-        for m in (d or {}).get("measurements") or []:
+        for m in (d if isinstance(d, dict) else {}).get("measurements") or []:
+            if not isinstance(m, dict):
+                continue
             dec = try_decode(m.get("data") or "")
-            if dec is not None and m.get("timestamp") is not None:
-                pts.append((int(m["timestamp"]), dec))
+            ts = cards.number(m.get("timestamp"))
+            if dec is not None and ts is not None:
+                pts.append((int(ts), dec))
         pts = dedupe(pts)
         self.points[mac] = (now, hours, pts)
         return pts
 
     def _job_history(self, mac, field, hours):
         s = next((x for x in self._sensors() if x.get("sensor") == mac), {})
-        days = (s.get("subscription") or {}).get("maxHistoryDays")
-        if days == 0:
+        if cards.history_days(s) == 0:
             send("history", mac, field, hours, {"buckets": [], "min": "—", "max": "—", "points": 0,
                                                 "note": "No history on this plan"})
             return
@@ -350,7 +356,7 @@ class Backend:
 
     # ------------------------------------------------------------------ helpers
     def _save_token(self):
-        self.store.save("token.json", {"token": self.api.token, "email": self.email}, private=True)
+        self.store.save("token.json", {"token": self.api.token, "email": self.email})
 
     def _api_error(self, e):
         if e.unauthorized:
@@ -370,8 +376,9 @@ class Backend:
         self._set_state("ok", "Updated %s · %d sensor%s" % (hm(self.cache["ts"]), n, "" if n == 1 else "s"))
 
     def _sensors(self):
-        d = self.cache.get("dense") or {}
-        return d.get("sensors") or []
+        d = self.cache.get("dense")
+        sensors = d.get("sensors") if isinstance(d, dict) else None
+        return [x for x in sensors if isinstance(x, dict)] if isinstance(sensors, list) else []
 
     def _publish(self, cached):
         sparks = self.cache.get("sparks") or {}
@@ -419,6 +426,13 @@ class DemoApi:
 
     def user(self):
         return {"email": "demo@example.com"}
+
+    def register(self, email):
+        return {}
+
+    def verify(self, email, code):
+        self.token = "demo"
+        return {"email": "demo@example.com", "accessToken": "demo"}
 
     def history(self, mac, since, until=None, limit=0, mode="sparse"):
         import math
