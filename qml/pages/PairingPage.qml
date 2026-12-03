@@ -61,8 +61,8 @@ Page {
                 text: app.pairingStep === "code" ? qsTr("Send a new code") : qsTr("Send code")
                 enabled: emailField.text.indexOf("@") > 0 && !page.waiting
                 onClicked: {
+                    app.pairingMessage = ""     // first: clearing it fires onPairingMessageChanged
                     page.waiting = true
-                    app.pairingMessage = ""
                     app.call("register", [emailField.text])
                 }
             }
@@ -88,8 +88,8 @@ Page {
                 text: qsTr("Verify")
                 enabled: codeField.text.length === 4 && !page.waiting
                 onClicked: {
+                    app.pairingMessage = ""     // first: clearing it fires onPairingMessageChanged
                     page.waiting = true
-                    app.pairingMessage = ""
                     app.call("verify", [codeField.text.toUpperCase()])
                 }
             }
@@ -128,8 +128,8 @@ Page {
                 text: qsTr("Use token")
                 enabled: tokenField.text.length > 0 && !page.waiting
                 onClicked: {
+                    app.pairingMessage = ""     // first: clearing it fires onPairingMessageChanged
                     page.waiting = true
-                    app.pairingMessage = ""
                     app.call("use_token", [tokenField.text])
                 }
             }

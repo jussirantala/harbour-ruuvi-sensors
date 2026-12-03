@@ -83,7 +83,7 @@ ListItem {
                 color: Theme.highlightColor
             }
             Column {
-                visible: item.card.hero2 !== null
+                visible: !!item.card.hero2            // Python None may arrive as undefined, not null
                 anchors { right: parent.right; verticalCenter: heroLabel.verticalCenter }
                 Label {
                     anchors.right: parent.right
