@@ -109,8 +109,9 @@ Detail page, one sensor over 7 days:
 | `python/client.py` | Bearer auth, one request at a time, retry rules |
 | `python/backend.py` | PyOtherSide bridge, state machine, on-phone cache, demo data |
 | `rpm/` | spec for the Sailfish SDK |
-| `.githooks/` | pre-commit hook that runs the tests |
-| `.github/workflows/ci.yml` | tests on every push, RPM + release on tags |
+| `.githooks/` | pre-commit hook that runs the tests, commit-msg hook for commit messages |
+| `.github/workflows/ci.yml` | lint + tests on every push, RPM + release on tags |
+| `.github/workflows/commit-lint.yml`, `pr-title.yml` | Conventional Commits check on commits and PR titles |
 
 All network work and all decoding happen in Python; QML only draws and keeps
 state. Charts are `Repeater` + `Rectangle` bars, which is what Qt 5.6 on this
@@ -129,12 +130,15 @@ malformed API fields, the HTTP client against a fake opener, and the backend
 state machine (sign-in, offline, rate limit, expired token, sign-out, file
 permissions).
 
-Pre-commit hook that runs the tests and blocks a failing commit; install it once per clone:
+Pre-commit hook that runs the tests and blocks a failing commit, and a commit-msg
+hook that rejects a subject line that is not a Conventional Commit; install both
+once per clone:
 `git config core.hooksPath .githooks`
 
 ## CI and releases
 
-`.github/workflows/ci.yml` runs the unit tests on every push and pull request.
+`.github/workflows/ci.yml` runs the unit tests and a lint job (actionlint over the
+workflows, `python3 -m compileall`) on every push and pull request.
 Pushing a tag `v<version>` (it must match `Version:` in the spec) also builds
 the RPM in the Sailfish OS 4.6.0.13 Platform SDK image and publishes a GitHub
 Release with the RPM attached:
@@ -142,6 +146,26 @@ Release with the RPM attached:
 ```
 git tag v0.1.0 && git push origin v0.1.0
 ```
+
+## Contributing
+
+Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/):
+`<type>(<optional scope>): <summary>`, with type one of `feat`, `fix`, `docs`,
+`test`, `refactor`, `perf`, `build`, `ci`, `chore`, `revert`, and `!` after the
+type for a breaking change (see `AGENTS.md`).
+
+Enable the local hooks once per clone with `git config core.hooksPath .githooks`:
+`pre-commit` runs the unit tests, `commit-msg` checks the subject line.
+
+CI checks on every pull request (and on pushes to `main`):
+
+- `lint`: actionlint over `.github/workflows`, `python3 -m compileall`
+- `test`: the unit tests
+- `commit-lint`: commitlint (`@commitlint/config-conventional`, `commitlint.config.js`)
+  on each new non-merge commit
+- `pr-title`: the pull request title is a Conventional Commit
+
+Third-party actions are pinned by commit SHA.
 
 ## Ruuvi Cloud API: what is assumed, not verified
 
