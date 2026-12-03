@@ -1,13 +1,15 @@
 """Ruuvi Cloud User API client (https://network.ruuvi.com). Read-only except the sign-in calls.
 
 Plain urllib, one request at a time (callers serialise), 15 s timeout, two
-retries on network errors and 5xx. Envelope:
+retries on network errors and 5xx for GET requests (POST /register is not
+retried: a repeat would mail a second code). Envelope:
   {"result":"success","data":{...}}  or  {"result":"error","error":..,"code":..,"sub_code":..}
 
 Command line (for testing without the app):
   python3 client.py --token-file FILE dump > out.json
   python3 client.py register EMAIL ; python3 client.py verify EMAIL CODE
 """
+import http.client
 import json
 import socket
 import sys
@@ -67,7 +69,7 @@ class Client:
         if auth and self.token:
             headers["Authorization"] = "Bearer " + self.token
         last = None
-        for attempt in range(RETRIES + 1):
+        for attempt in range(RETRIES + 1 if method == "GET" else 1):
             if attempt:
                 time.sleep(RETRY_WAIT)
             req = urllib.request.Request(url, data=data, headers=headers, method=method)
@@ -80,8 +82,8 @@ class Client:
                     last = NetworkError("HTTP %d" % e.code)
                     continue
                 return self._parse(e.code, raw)
-            except (urllib.error.URLError, socket.timeout, ConnectionError, OSError) as e:
-                last = NetworkError(str(getattr(e, "reason", e)))
+            except (urllib.error.URLError, socket.timeout, OSError, http.client.HTTPException) as e:
+                last = NetworkError(str(getattr(e, "reason", e)) or type(e).__name__)
         raise last
 
     @staticmethod
@@ -92,6 +94,8 @@ class Client:
             if status == 429:
                 raise ApiError(429, "ER_THROTTLED", "Too many requests")
             raise ApiError(status, "ER_BAD_RESPONSE", "Response was not JSON")
+        if not isinstance(j, dict):
+            raise ApiError(status, "ER_BAD_RESPONSE", "Unexpected response")
         if status == 429:
             raise ApiError(429, j.get("code") or "ER_THROTTLED", j.get("error") or "Too many requests",
                            j.get("sub_code"))
@@ -106,7 +110,9 @@ class Client:
 
     def verify(self, email, code):
         d = self.request("GET", "/verify", {"token": code.strip(), "email": email}, auth=False)
-        self.token = d.get("accessToken")
+        if not isinstance(d, dict) or not d.get("accessToken"):
+            raise ApiError(200, "ER_BAD_RESPONSE", "No access token in the answer")
+        self.token = d["accessToken"]
         return d
 
     # ------------------------------------------------------------------ reads
@@ -118,9 +124,10 @@ class Client:
                                                        "sharedToMe": True})
 
     def history(self, mac, since, until=None, limit=2000, mode="sparse"):
+        # Newest first: when the server cuts the answer at `limit`, the oldest points go.
         return self.request("GET", "/get", {"sensor": mac, "since": int(since),
                                             "until": None if until is None else int(until),
-                                            "limit": limit, "sort": "asc", "mode": mode})
+                                            "limit": limit, "sort": "desc", "mode": mode})
 
     def subscription(self):
         return self.request("GET", "/subscription")

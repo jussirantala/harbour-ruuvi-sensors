@@ -1,6 +1,8 @@
 """Client tests with a fake opener (no network)."""
+import http.client
 import io
 import json
+import socket
 import unittest
 import urllib.error
 
@@ -31,8 +33,8 @@ def opener(*answers):
             raise a
         status, body = a
         if status >= 400:
-            raise urllib.error.HTTPError(req.full_url, status, "x", {},
-                                         io.BytesIO(json.dumps(body).encode()))
+            raw = body if isinstance(body, bytes) else json.dumps(body).encode()
+            raise urllib.error.HTTPError(req.full_url, status, "x", {}, io.BytesIO(raw))
         return Resp(status, body)
     _open.seen = seen
     return _open
@@ -87,11 +89,53 @@ class ClientTest(unittest.TestCase):
             client.Client("T", opener=o).user()
         self.assertEqual(len(o.seen), client.RETRIES + 1)
 
+    def test_register_not_retried(self):
+        # A repeated POST /register would mail a second code and void the first.
+        o = opener((503, {}), (200, {"result": "success", "data": {}}))
+        with self.assertRaises(client.NetworkError):
+            client.Client(opener=o).register("a@b.c")
+        self.assertEqual(len(o.seen), 1)
+        o = opener(urllib.error.URLError("down"))
+        with self.assertRaises(client.NetworkError):
+            client.Client(opener=o).register("a@b.c")
+        self.assertEqual(len(o.seen), 1)
+
+    def test_server_error_retried_then_given_up(self):
+        o = opener((502, {}))
+        with self.assertRaises(client.NetworkError):
+            client.Client("T", opener=o).sensors_dense()
+        self.assertEqual(len(o.seen), client.RETRIES + 1)
+
+    def test_broken_connection_is_network_error(self):
+        o = opener(http.client.IncompleteRead(b""), socket.timeout("timed out"))
+        with self.assertRaises(client.NetworkError):
+            client.Client("T", opener=o).user()
+
+    def test_unexpected_json(self):
+        for body in ([1, 2], "text", b"<html>"):
+            o = opener((200, body))
+            with self.assertRaises(client.ApiError) as cm:
+                client.Client("T", opener=o).user()
+            self.assertEqual(cm.exception.code, "ER_BAD_RESPONSE")
+
+    def test_verify_without_token(self):
+        o = opener((200, {"result": "success", "data": {"email": "a@b.c"}}))
+        c = client.Client("OLD", opener=o)
+        with self.assertRaises(client.ApiError):
+            c.verify("a@b.c", "AB12")
+        self.assertEqual(c.token, "OLD")
+
+    def test_throttled_without_json(self):
+        o = opener((429, b"Too Many Requests"))
+        with self.assertRaises(client.ApiError) as cm:
+            client.Client("T", opener=o).user()
+        self.assertTrue(cm.exception.throttled)
+
     def test_history_params(self):
         o = opener((200, {"result": "success", "data": {"measurements": []}}))
         client.Client("T", opener=o).history("AA:BB:CC:DD:EE:FF", 1000)
         u = o.seen[0].full_url
-        for part in ("sensor=AA%3ABB", "since=1000", "mode=sparse", "sort=asc"):
+        for part in ("sensor=AA%3ABB", "since=1000", "mode=sparse", "sort=desc"):
             self.assertIn(part, u)
         self.assertNotIn("until", u)
 
