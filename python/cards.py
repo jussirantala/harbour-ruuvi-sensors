@@ -4,6 +4,7 @@ QML gets strings and number arrays only; all formatting lives here.
 Pure functions, no I/O, unit-tested in test_cards.py.
 """
 import calendar
+import math
 import time
 
 from decode import FORMAT_NAMES, try_decode
@@ -59,6 +60,21 @@ def fmt(field, value, unit=True):
     return s + (u if unit else "")
 
 
+def number(v):
+    """float(v), or None for missing / non-numeric values (API fields are not trusted)."""
+    if v is None or isinstance(v, bool):
+        return None
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return None
+    return f if math.isfinite(f) else None
+
+
+def offset(sensor, key):
+    return number(sensor.get(key)) or 0
+
+
 def calibrate(decoded, sensor, apply_offsets):
     """Copy of decoded with the sensor's offsets added (temperature °C, humidity %, pressure Pa)."""
     d = dict(decoded)
@@ -66,7 +82,7 @@ def calibrate(decoded, sensor, apply_offsets):
         return d
     for field, key in (("temperature", "offsetTemperature"), ("humidity", "offsetHumidity"),
                        ("pressure", "offsetPressure")):
-        off = sensor.get(key) or 0
+        off = offset(sensor, key)
         if d.get(field) is not None and off:
             d[field] = d[field] + off
     return d
@@ -76,8 +92,10 @@ def latest(sensor):
     """(timestamp, decoded, measurement) of the newest decodable measurement, or (None, None, None)."""
     best = (None, None, None)
     for m in sensor.get("measurements") or []:
+        if not isinstance(m, dict):
+            continue
         d = try_decode(m.get("data") or "")
-        ts = m.get("timestamp")
+        ts = number(m.get("timestamp"))
         if d is None or ts is None:
             continue
         ts = int(ts)
@@ -88,7 +106,7 @@ def latest(sensor):
 
 def _alert_text(a):
     name, unit = ALERT_NAMES.get(a.get("type"), (a.get("type") or "?", ""))
-    lo, hi = a.get("min"), a.get("max")
+    lo, hi = number(a.get("min")), number(a.get("max"))
     if a.get("type") == "pressure":
         lo = None if lo is None else lo / 100.0
         hi = None if hi is None else hi / 100.0
@@ -122,8 +140,8 @@ def _iso_short(iso):
     try:
         epoch = calendar.timegm(time.strptime(iso[:19], "%Y-%m-%dT%H:%M:%S"))
         return time.strftime("%d.%m. %H:%M", time.localtime(epoch))
-    except (ValueError, OverflowError):
-        return iso
+    except (ValueError, OverflowError, TypeError):
+        return str(iso)
 
 
 def make_card(sensor, my_email=None, apply_offsets=True, spark=None):
@@ -132,13 +150,13 @@ def make_card(sensor, my_email=None, apply_offsets=True, spark=None):
     fields = FIELDS_BY_FORMAT.get(fmt_id, ["temperature", "humidity", "pressure"])
     d = calibrate(raw, sensor, apply_offsets) if raw else {}
 
-    alerts = [_alert_text(a) for a in (sensor.get("alerts") or [])]
+    alerts = [_alert_text(a) for a in (sensor.get("alerts") or []) if isinstance(a, dict)]
     chips = []
     if any(a["triggered"] for a in alerts):
         chips.append("ALERT")
     if d.get("calibrating"):
         chips.append("CALIBRATING")
-    owner = sensor.get("owner") or ""
+    owner = str(sensor.get("owner") or "")
     shared = bool(my_email and owner and owner.lower() != my_email.lower())
     if shared:
         chips.append("SHARED")
@@ -170,18 +188,17 @@ def make_card(sensor, my_email=None, apply_offsets=True, spark=None):
         if meas.get("rssi") is not None:
             details.append({"label": "Signal", "value": "%s dBm" % meas["rssi"]})
         if meas.get("gwmac"):
-            details.append({"label": "Gateway", "value": meas["gwmac"]})
-    offs = [(sensor.get("offsetTemperature") or 0, "%+.2f °C"), (sensor.get("offsetHumidity") or 0, "%+.2f %%"),
-            ((sensor.get("offsetPressure") or 0) / 100.0, "%+.2f hPa")]
+            details.append({"label": "Gateway", "value": str(meas["gwmac"])})
+    offs = [(offset(sensor, "offsetTemperature"), "%+.2f °C"), (offset(sensor, "offsetHumidity"), "%+.2f %%"),
+            (offset(sensor, "offsetPressure") / 100.0, "%+.2f hPa")]
     if any(o for o, _ in offs):
         details.append({"label": "Calibration" + ("" if apply_offsets else " (not applied)"),
                         "value": ", ".join(f % o for o, f in offs if o)})
 
-    sub = sensor.get("subscription") or {}
-    hist_days = sub.get("maxHistoryDays")
+    hist_days = history_days(sensor)
     return {
-        "mac": sensor.get("sensor") or "",
-        "name": sensor.get("name") or sensor.get("sensor") or "?",
+        "mac": str(sensor.get("sensor") or ""),
+        "name": str(sensor.get("name") or sensor.get("sensor") or "?"),
         "ts": ts or 0,
         "format": FORMAT_NAMES.get(fmt_id, ""),
         "chips": chips,
@@ -197,6 +214,13 @@ def make_card(sensor, my_email=None, apply_offsets=True, spark=None):
         "spark": spark,
         "sparkNote": spark_note(hist_days, spark),
     }
+
+
+def history_days(sensor):
+    """maxHistoryDays of the sensor's plan as int, or None when the API does not say."""
+    sub = sensor.get("subscription")
+    days = number(sub.get("maxHistoryDays")) if isinstance(sub, dict) else None
+    return None if days is None else int(days)
 
 
 def spark_note(hist_days, spark):

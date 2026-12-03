@@ -70,6 +70,55 @@ class Cards(unittest.TestCase):
                                                       "triggered": True}]))
         self.assertEqual([x["name"] for x in cards.sort_cards([a, b, c])], ["z", "A", "b"])
 
+    def test_format6_card(self):
+        c = cards.make_card(sensor("Air", "06170C5668C79E007000C90501D9FFCD004C884F"))
+        self.assertEqual(c["format"], "Format 6")
+        self.assertEqual(c["hero2"]["value"], "201 ppm")
+        self.assertEqual([x["label"] for x in c["cells"]],
+                         ["HUMIDITY", "PRESSURE", "PM 2.5", "VOC", "NOX", "LIGHT"])
+
+    def test_invalid_values_show_dash(self):
+        c = cards.make_card(sensor("x", "058000FFFFFFFF800080008000FFFFFFFFFFFFFFFFFFFFFF",
+                                   offsetTemperature=1.0))
+        self.assertEqual(c["hero"]["value"], "—")
+        self.assertEqual([x["value"] for x in c["cells"]], ["—", "—"])
+        labels = [x["label"] for x in c["details"]]
+        self.assertNotIn("Battery", labels)
+        self.assertNotIn("Measurement #", labels)
+
+    def test_missing_and_odd_api_fields(self):
+        # None / string / garbage where numbers are expected must not break the card.
+        s = {"sensor": "AA:BB:CC:DD:EE:FF", "offsetTemperature": None, "offsetHumidity": "0.5",
+             "offsetPressure": "n/a",
+             "measurements": [None, {"timestamp": "bad", "data": TAG},
+                              {"timestamp": "1000", "data": TAG}, {"timestamp": 2000}],
+             "alerts": [None, {"type": "temperature", "min": "x", "max": 30, "enabled": True,
+                               "triggered": True, "triggeredAt": 12345}]}
+        c = cards.make_card(s)
+        self.assertEqual(c["name"], "AA:BB:CC:DD:EE:FF")
+        self.assertEqual(c["ts"], 1000)
+        self.assertEqual(c["hero"]["value"], "24.3 °C")
+        self.assertEqual(c["cells"][0]["value"], "54.0 %")          # 53.49 + 0.5
+        self.assertEqual(c["historyDays"], -1)                       # no subscription info
+        self.assertEqual(c["alerts"][0]["value"], "? … 30 °C  TRIGGERED since 12345")
+        self.assertEqual(c["chips"], ["ALERT"])
+
+    def test_empty_sensor(self):
+        c = cards.make_card({})
+        self.assertEqual((c["name"], c["mac"], c["ts"]), ("?", "", 0))
+        self.assertEqual(c["hero"]["value"], "—")
+
+    def test_history_days(self):
+        self.assertEqual(cards.history_days({"subscription": {"maxHistoryDays": 0}}), 0)
+        self.assertEqual(cards.history_days({"subscription": {"maxHistoryDays": "30"}}), 30)
+        self.assertIsNone(cards.history_days({"subscription": None}))
+        self.assertIsNone(cards.history_days({}))
+
+    def test_pressure_alert_in_hpa(self):
+        s = sensor("x", TAG, alerts=[{"type": "pressure", "min": 95000, "max": 105000,
+                                     "enabled": False}])
+        self.assertEqual(cards.make_card(s)["alerts"][0]["value"], "950 … 1050 hPa  off")
+
     def test_buckets(self):
         now = 100 * 3600
         pts = [(now - 30 * 60, {"temperature": 20.0}), (now - 20 * 60, {"temperature": 22.0}),
