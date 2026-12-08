@@ -10,7 +10,7 @@ public methods (they only queue work); results come back as events:
   ("user", email)
   ("settings", {applyOffsets, cardGraphs})
 Refresh policy (08-ui-design.md §8, §13): latest values every 5 min while the
-app is active, 1 min retry when offline, 5 min pause when rate limited; card
+app runs (also in the background under the cover), 1 min retry when offline, 5 min pause when rate limited; card
 graphs at most every 30 min per sensor.
 """
 import json
@@ -122,6 +122,7 @@ class Backend:
         self.jobs.put(("tick",))         # first refresh now, not after the 15 s idle timeout
 
     def set_active(self, active):
+        """Foreground changes only speed up the next poll; background polling continues."""
         self.active = bool(active)
         if self.active:
             self.jobs.put(("tick",))
@@ -167,7 +168,7 @@ class Backend:
 
     def _job_tick(self):
         now = time.time()
-        if (self.active and self.api.token and self.state != "pairing"
+        if (self.api.token and self.state != "pairing"
                 and now >= self.next_refresh and now >= self.limited_until):
             self._job_refresh(False)
 

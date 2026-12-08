@@ -57,7 +57,8 @@ ApplicationWindow {
 
     Timer {
         interval: 30000
-        running: Qt.application.active
+        running: true                       // the age of the readings must keep updating
+                                            // while the app runs in the background (cover)
         repeat: true
         triggeredOnStart: true
         onTriggered: app.now = Date.now() / 1000

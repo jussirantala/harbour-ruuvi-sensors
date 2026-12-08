@@ -205,12 +205,33 @@ class BackendTest(unittest.TestCase):
         self.b._job_tick()
         self.assertEqual(self.ev("state")[-1][1], "ok")
 
-    def test_inactive_app_does_not_poll(self):
+    def test_inactive_app_keeps_polling(self):
+        self.api.token = "T"
+        self.b.state = "ok"
+        self.b.set_active(False)                                  # e.g. backgrounded under the cover
+        self.b._job_tick()
+        self.assertIn("dense", self.api.calls)                   # refreshes continue
+
+    def test_background_respects_limit_and_schedule(self):
         self.api.token = "T"
         self.b.state = "ok"
         self.b.set_active(False)
+        self.b.next_refresh = time.time() + 60                   # offline retry / 5 min schedule
         self.b._job_tick()
         self.assertEqual(self.api.calls, [])
+        self.b.next_refresh = 0
+        self.b.limited_until = time.time() + 60                  # rate-limit pause
+        self.b._job_tick()
+        self.assertEqual(self.api.calls, [])
+
+    def test_no_poll_without_token_or_while_pairing(self):
+        self.b.state = "ok"
+        self.b._job_tick()
+        self.assertEqual(self.api.calls, [])                     # no token
+        self.api.token = "T"
+        self.b.state = "pairing"
+        self.b._job_tick()
+        self.assertEqual(self.api.calls, [])                     # pairing state, no token use
 
     def test_unexpected_dense_shape(self):
         self.api.token = "T"
