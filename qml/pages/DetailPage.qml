@@ -68,7 +68,7 @@ Page {
                 menu: ContextMenu {
                     Repeater {
                         model: page.card ? page.card.fields : []
-                        MenuItem { text: modelData.label }
+                        MenuItem { text: app.labelText(modelData.label) }
                     }
                 }
                 onCurrentIndexChanged: {
@@ -105,7 +105,7 @@ Page {
                     barAreaHeight: parent.height
                     showLabels: false
                     buckets: page.result ? page.result.buckets : []
-                    note: page.loading ? "" : (page.result ? page.result.note : "")
+                    note: page.loading ? "" : (page.result ? app.noteText(page.result.note, page.result.noteDetail) : "")
                 }
                 BusyIndicator {
                     anchors.centerIn: parent
@@ -130,7 +130,7 @@ Page {
 
             Repeater {
                 model: page.card ? page.card.details : []
-                DetailItem { label: modelData.label; value: modelData.value }
+                DetailItem { label: app.labelText(modelData.label); value: modelData.value }
             }
 
             SectionHeader {
@@ -141,8 +141,8 @@ Page {
             Repeater {
                 model: page.card ? page.card.alerts : []
                 DetailItem {
-                    label: modelData.label
-                    value: modelData.value
+                    label: app.alertLabel(modelData)
+                    value: app.alertValue(modelData)
                     // DetailItem has no colour API on all versions; the word TRIGGERED carries the meaning.
                 }
             }

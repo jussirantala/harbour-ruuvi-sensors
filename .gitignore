@@ -3,3 +3,4 @@ __pycache__/
 *.rpm
 *.tar.gz
 *.tmp
+*.qm

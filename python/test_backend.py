@@ -78,9 +78,9 @@ class BackendTest(unittest.TestCase):
         self.b._job_verify("ABCD")
         self.assertEqual(self.ev("pairing")[-1][1], "error")       # no email yet
         self.b._job_register("me@example.com")
-        self.assertEqual(self.ev("pairing")[-1][1], "code")
+        self.assertEqual(self.ev("pairing")[-1][1:3], ("code", "code_sent"))
         self.b._job_verify("ABCD")
-        self.assertEqual(self.ev("pairing")[-1][1], "done")
+        self.assertEqual(self.ev("pairing")[-1][1:3], ("done", "done"))
         self.assertEqual(self.ev("state")[-1][1], "ok")
         p = os.path.join(self.dir, "token.json")
         self.assertEqual(stat.S_IMODE(os.stat(p).st_mode), 0o600)
@@ -93,14 +93,14 @@ class BackendTest(unittest.TestCase):
         self.b._job_register("me@example.com")
         self.api.fail = client.ApiError(403, "ER_TOKEN_EXPIRED", "x", "ER_SUB_INVALID_CODE")
         self.b._job_verify("ZZZZ")
-        self.assertIn("wrong", self.ev("pairing")[-1][2])
+        self.assertEqual(self.ev("pairing")[-1][:3], ("pairing", "error", "wrong_code"))
 
     def test_offline_then_cached_start(self):
         self.api.token = "T"
         self.b._job_refresh(True)
         self.api.fail = client.NetworkError("down")
         self.b._job_refresh(True)
-        self.assertEqual(self.ev("state")[-1][1], "offline")
+        self.assertEqual(self.ev("state")[-1][1:3], ("offline", "offline_from"))
         self.assertTrue(self.ev("sensors")[-1][2])               # cached flag
         # a new process starts from the cache, before any network call
         events = []
@@ -126,7 +126,7 @@ class BackendTest(unittest.TestCase):
         self.api.token = "T"
         self.api.fail = client.ApiError(429, "ER_THROTTLED", "slow")
         self.b._job_refresh(False)
-        self.assertEqual(self.ev("state")[-1][1], "limited")
+        self.assertEqual(self.ev("state")[-1][1:3], ("limited", "rate_limited"))
         n = len(self.api.calls)
         self.b.state = "limited"
         self.b._job_tick()
@@ -182,8 +182,7 @@ class BackendTest(unittest.TestCase):
         self.api.fail = client.NetworkError("down")
         self.b._job_refresh(True)
         state = self.ev("state")[-1]
-        self.assertEqual(state[1], "offline")
-        self.assertIn("no data yet", state[2])
+        self.assertEqual(state[1:3], ("offline", "offline_no_data"))
         self.assertEqual(self.ev("sensors"), [])
         self.assertEqual(self.ev("busy")[-1], ("busy", False))
 
@@ -192,7 +191,7 @@ class BackendTest(unittest.TestCase):
         self.b._job_refresh(True)
         self.api.fail = client.ApiError(400, "ER_INVALID_FORMAT", "bad")
         self.b._job_refresh(True)
-        self.assertEqual(self.ev("state")[-1][1:], ("offline", "Error: bad"))
+        self.assertEqual(self.ev("state")[-1][1:3], ("offline", "api_error"))
         self.assertTrue(self.ev("sensors")[-1][2])
         self.assertEqual(len(self.ev("sensors")[-1][1]), 1)
 
@@ -238,15 +237,17 @@ class BackendTest(unittest.TestCase):
         self.api.sensors_dense = lambda: ["not", "a", "dict"]
         self.b._job_refresh(True)
         self.assertEqual(self.ev("sensors")[-1][1], [])
-        self.assertEqual(self.ev("state")[-1][1], "ok")
-        self.assertIn("0 sensors", self.ev("state")[-1][2])
+        state = self.ev("state")[-1]
+        self.assertEqual(state[1], "ok")
+        self.assertEqual(state[2], "updated")
+        self.assertEqual(state[3][1], 0)                         # 0 sensors
 
     def test_bad_token_keeps_old_one(self):
         self.api.token = "OLD"
         self.api.fail = client.ApiError(401, "ER_UNAUTHORIZED", "Bad token")
         self.b._job_token("NEW")
         self.assertEqual(self.api.token, "OLD")
-        self.assertEqual(self.ev("pairing")[-1][1:], ("error", "Token not accepted: Bad token"))
+        self.assertEqual(self.ev("pairing")[-1][1:], ("error", "token_not_accepted", "Bad token"))
 
     def test_token_sign_in(self):
         self.b._job_token("PASTED")
@@ -261,7 +262,7 @@ class BackendTest(unittest.TestCase):
         self.assertEqual(self.api.calls, [])
         self.api.fail = client.NetworkError("down")
         self.b._job_register("me@example.com")
-        self.assertIn("No connection", self.ev("pairing")[-1][2])
+        self.assertEqual(self.ev("pairing")[-1][2], "no_connection")
 
     def test_history_on_free_plan_and_offline(self):
         self.api.token = "T"
@@ -270,12 +271,12 @@ class BackendTest(unittest.TestCase):
         mac = "CB:B8:33:4C:88:4F"
         self.b.cache["dense"]["sensors"][0]["subscription"] = {"maxHistoryDays": 0}
         self.b._job_history(mac, "temperature", 24)
-        self.assertEqual(self.ev("history")[-1][4]["note"], "No history on this plan")
+        self.assertEqual(self.ev("history")[-1][4]["note"], "no_history_plan")
         self.assertNotIn("history", self.api.calls)
         self.b.cache["dense"]["sensors"][0]["subscription"] = {"maxHistoryDays": 10}
         self.api.fail = client.NetworkError("down")
         self.b._job_history(mac, "temperature", 24)
-        self.assertEqual(self.ev("history")[-1][4]["note"], "Offline")
+        self.assertEqual(self.ev("history")[-1][4]["note"], "offline")
 
     def test_setting_republishes(self):
         self.api.token = "T"

@@ -69,7 +69,7 @@ ListItem {
             visible: item.chips.length > 0
             Repeater {
                 model: item.chips
-                Chip { text: modelData; alarm: modelData === "ALERT" }
+                Chip { text: app.chipText(modelData); alarm: modelData === "ALERT" }
             }
         }
 
@@ -87,7 +87,7 @@ ListItem {
                 anchors { right: parent.right; verticalCenter: heroLabel.verticalCenter }
                 Label {
                     anchors.right: parent.right
-                    text: item.card.hero2 ? item.card.hero2.label : ""
+                    text: item.card.hero2 ? app.fieldCaption(item.card.hero2.label) : ""
                     font.pixelSize: Theme.fontSizeTiny
                     color: Theme.secondaryColor
                 }
@@ -112,7 +112,7 @@ ListItem {
                     width: (grid.width - (grid.columns - 1) * grid.columnSpacing) / grid.columns
                     Label {
                         width: parent.width
-                        text: modelData.label
+                        text: app.fieldCaption(modelData.label)
                         font.pixelSize: Theme.fontSizeTiny
                         color: Theme.secondaryColor
                         truncationMode: TruncationMode.Fade
@@ -134,7 +134,7 @@ ListItem {
             buckets: item.card.spark ? item.card.spark.buckets : []
             minText: item.card.spark ? item.card.spark.min : ""
             maxText: item.card.spark ? item.card.spark.max : ""
-            note: item.card.sparkNote
+            note: app.noteText(item.card.sparkNote)
         }
     }
 }

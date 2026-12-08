@@ -9,19 +9,20 @@ import time
 
 from decode import FORMAT_NAMES, try_decode
 
-# key: (caption, unit, decimals, scale)
+# key: (unit, decimals, scale). Labels are field keys; QML translates them
+# (fieldCaption / labelText in harbour-ruuvi-sensors.qml).
 FIELD_INFO = {
-    "temperature": ("TEMP", " °C", 1, 1),
-    "humidity": ("HUMIDITY", " %", 1, 1),
-    "pressure": ("PRESSURE", " hPa", 1, 0.01),
-    "co2": ("CO₂", " ppm", 0, 1),
-    "pm10": ("PM 1.0", " µg/m³", 1, 1),
-    "pm25": ("PM 2.5", " µg/m³", 1, 1),
-    "pm40": ("PM 4.0", " µg/m³", 1, 1),
-    "pm100": ("PM 10.0", " µg/m³", 1, 1),
-    "voc": ("VOC", "", 0, 1),
-    "nox": ("NOX", "", 0, 1),
-    "luminosity": ("LIGHT", " lx", 0, 1),
+    "temperature": (" °C", 1, 1),
+    "humidity": (" %", 1, 1),
+    "pressure": (" hPa", 1, 0.01),
+    "co2": (" ppm", 0, 1),
+    "pm10": (" µg/m³", 1, 1),
+    "pm25": (" µg/m³", 1, 1),
+    "pm40": (" µg/m³", 1, 1),
+    "pm100": (" µg/m³", 1, 1),
+    "voc": ("", 0, 1),
+    "nox": ("", 0, 1),
+    "luminosity": (" lx", 0, 1),
 }
 
 FIELDS_BY_FORMAT = {
@@ -32,19 +33,15 @@ FIELDS_BY_FORMAT = {
            "voc", "nox", "luminosity"],
 }
 
-ALERT_NAMES = {
-    "temperature": ("Temperature", " °C"), "humidity": ("Humidity", " %"),
-    "pressure": ("Pressure", " hPa"), "humidityAbsolute": ("Absolute humidity", " g/m³"),
-    "dewPoint": ("Dew point", " °C"), "signal": ("Signal", " dBm"), "movement": ("Movement", ""),
-    "battery": ("Battery", " V"), "offline": ("Offline", " s"), "luminosity": ("Light", " lx"),
-    "voc": ("VOC", ""), "nox": ("NOX", ""), "co2": ("CO₂", " ppm"), "pm10": ("PM 1.0", " µg/m³"),
-    "pm25": ("PM 2.5", " µg/m³"), "pm40": ("PM 4.0", " µg/m³"), "pm100": ("PM 10.0", " µg/m³"),
-    "aqi": ("Air quality index", ""), "sound": ("Sound", " dB"), "soundInstant": ("Sound", " dB"),
-    "soundAverage": ("Sound avg", " dB"), "soundPeak": ("Sound peak", " dB"),
+# Alert type -> unit suffix for the range text. The type itself is the label code;
+# QML translates it (labelText).
+ALERT_UNITS = {
+    "temperature": " °C", "humidity": " %", "pressure": " hPa", "humidityAbsolute": " g/m³",
+    "dewPoint": " °C", "signal": " dBm", "movement": "", "battery": " V", "offline": " s",
+    "luminosity": " lx", "voc": "", "nox": "", "co2": " ppm", "pm10": " µg/m³",
+    "pm25": " µg/m³", "pm40": " µg/m³", "pm100": " µg/m³", "aqi": "",
+    "sound": " dB", "soundInstant": " dB", "soundAverage": " dB", "soundPeak": " dB",
 }
-
-DETAIL_LABEL = {"temperature": "Temperature", "humidity": "Humidity",
-                "pressure": "Pressure", "luminosity": "Light"}
 
 NEVER = "1970-01-01T00:00:00.000Z"
 DASH = "—"
@@ -53,7 +50,7 @@ DASH = "—"
 def fmt(field, value, unit=True):
     if value is None:
         return DASH
-    caption, u, dec, scale = FIELD_INFO[field]
+    u, dec, scale = FIELD_INFO[field]
     s = "%.*f" % (dec, value * scale)
     if s.startswith("-") and float(s) == 0:
         s = s[1:]
@@ -105,27 +102,29 @@ def latest(sensor):
 
 
 def _alert_text(a):
-    name, unit = ALERT_NAMES.get(a.get("type"), (a.get("type") or "?", ""))
+    """Alert as codes; QML builds the display text (alertLabel / alertValue)."""
+    kind = str(a.get("type") or "?")
+    unit = ALERT_UNITS.get(kind, "")
     lo, hi = number(a.get("min")), number(a.get("max"))
-    if a.get("type") == "pressure":
+    if kind == "pressure":
         lo = None if lo is None else lo / 100.0
         hi = None if hi is None else hi / 100.0
-    if a.get("type") == "movement":
-        rng = "any movement"
+    if kind == "movement":
+        rng, rng_code = "", "movement_any"
     elif lo is None and hi is None:
-        rng = ""
+        rng, rng_code = "", ""
     else:
-        rng = "%s … %s%s" % (_num(lo), _num(hi), unit)
+        rng, rng_code = "%s … %s%s" % (_num(lo), _num(hi), unit), ""
     if not a.get("enabled"):
-        state = "off"
+        state, since = "off", ""
     elif a.get("triggered"):
         at = a.get("triggeredAt") or NEVER
-        state = "TRIGGERED" + ("" if at == NEVER else " since " + _iso_short(at))
+        state = "triggered"
+        since = "" if at == NEVER else _iso_short(at)
     else:
-        state = "on"
-    desc = a.get("description") or ""
-    label = name + (" – " + desc if desc else "")
-    return {"label": label, "value": (rng + "  " if rng else "") + state,
+        state, since = "on", ""
+    return {"label": kind, "desc": a.get("description") or "",
+            "range": rng, "rangeCode": rng_code, "state": state, "since": since,
             "triggered": bool(a.get("enabled") and a.get("triggered"))}
 
 
@@ -161,38 +160,37 @@ def make_card(sensor, my_email=None, apply_offsets=True, spark=None):
     if shared:
         chips.append("SHARED")
 
-    hero = {"label": FIELD_INFO["temperature"][0], "value": fmt("temperature", d.get("temperature"))}
+    hero = {"label": "temperature", "value": fmt("temperature", d.get("temperature"))}
     hero2 = None
     rest = [f for f in fields if f != "temperature"]
     if "co2" in fields:
-        hero2 = {"label": FIELD_INFO["co2"][0], "value": fmt("co2", d.get("co2"))}
+        hero2 = {"label": "co2", "value": fmt("co2", d.get("co2"))}
         rest = [f for f in rest if f != "co2"]
-    cells = [{"label": FIELD_INFO[f][0], "value": fmt(f, d.get(f))} for f in rest]
+    cells = [{"label": f, "value": fmt(f, d.get(f))} for f in rest]
 
-    details = [{"label": DETAIL_LABEL.get(f, FIELD_INFO[f][0]), "value": fmt(f, d.get(f))}
-               for f in fields]
+    details = [{"label": f, "value": fmt(f, d.get(f))} for f in fields]
     if raw:
         if raw.get("voltage") is not None:
-            details.append({"label": "Battery", "value": "%.3f V" % raw["voltage"]})
+            details.append({"label": "battery", "value": "%.3f V" % raw["voltage"]})
         if raw.get("txPower") is not None:
-            details.append({"label": "TX power", "value": "%d dBm" % raw["txPower"]})
+            details.append({"label": "tx_power", "value": "%d dBm" % raw["txPower"]})
         if raw.get("movementCounter") is not None:
-            details.append({"label": "Movements", "value": str(raw["movementCounter"])})
+            details.append({"label": "movements", "value": str(raw["movementCounter"])})
         for ax in ("accelX", "accelY", "accelZ"):
             if raw.get(ax) is not None:
-                details.append({"label": "Acceleration " + ax[-1], "value": "%.3f g" % raw[ax]})
+                details.append({"label": "accel_" + ax[-1].lower(), "value": "%.3f g" % raw[ax]})
         if raw.get("sequence") is not None:
-            details.append({"label": "Measurement #", "value": str(raw["sequence"])})
-        details.append({"label": "Data format", "value": FORMAT_NAMES.get(fmt_id, "?")})
+            details.append({"label": "measurement_number", "value": str(raw["sequence"])})
+        details.append({"label": "data_format", "value": FORMAT_NAMES.get(fmt_id, "?")})
     if meas:
         if meas.get("rssi") is not None:
-            details.append({"label": "Signal", "value": "%s dBm" % meas["rssi"]})
+            details.append({"label": "signal", "value": "%s dBm" % meas["rssi"]})
         if meas.get("gwmac"):
-            details.append({"label": "Gateway", "value": str(meas["gwmac"])})
+            details.append({"label": "gateway", "value": str(meas["gwmac"])})
     offs = [(offset(sensor, "offsetTemperature"), "%+.2f °C"), (offset(sensor, "offsetHumidity"), "%+.2f %%"),
             (offset(sensor, "offsetPressure") / 100.0, "%+.2f hPa")]
     if any(o for o, _ in offs):
-        details.append({"label": "Calibration" + ("" if apply_offsets else " (not applied)"),
+        details.append({"label": "calibration" if apply_offsets else "calibration_not_applied",
                         "value": ", ".join(f % o for o, f in offs if o)})
 
     hist_days = history_days(sensor)
@@ -207,7 +205,7 @@ def make_card(sensor, my_email=None, apply_offsets=True, spark=None):
         "hero": hero,
         "hero2": hero2,
         "cells": cells,
-        "fields": [{"key": f, "label": DETAIL_LABEL.get(f, FIELD_INFO[f][0])} for f in fields],
+        "fields": [{"key": f, "label": f} for f in fields],
         "details": details,
         "alerts": alerts,
         "historyDays": hist_days if hist_days is not None else -1,
@@ -224,10 +222,11 @@ def history_days(sensor):
 
 
 def spark_note(hist_days, spark):
+    """Note code; QML translates it (noteText)."""
     if hist_days == 0:
-        return "No history on this plan"
+        return "no_history_plan"
     if spark is None or spark.get("points", 0) < 2:
-        return "Collecting history…"
+        return "collecting_history"
     return ""
 
 
@@ -256,7 +255,7 @@ def buckets(points, field, hours, bucket_hours, now=None, sensor=None, apply_off
         used += 1
     vals = [(sums[i] / cnt[i]) if cnt[i] else None for i in range(n)]
     real = [v for v in vals if v is not None]
-    scale = FIELD_INFO[field][3]
+    scale = FIELD_INFO[field][2]
     return {
         "buckets": [None if v is None else round(v * scale, 3) for v in vals],
         "min": fmt(field, min(real)) if real else DASH,

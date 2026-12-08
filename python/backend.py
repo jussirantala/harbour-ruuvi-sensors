@@ -2,16 +2,18 @@
 
 One worker thread does all network I/O, one request at a time. QML calls the
 public methods (they only queue work); results come back as events:
-  ("state", name, text)           name: pairing | loading | ok | offline | limited
+  ("state", name, code, arg)      name: pairing | loading | ok | offline | limited
   ("busy", bool)
   ("sensors", [card, ...], cached)
-  ("history", mac, field, hours, {buckets, min, max, points, note})
-  ("pairing", step, message)      step: email | code | done | error
+  ("history", mac, field, hours, {buckets, min, max, points, note, noteDetail})
+  ("pairing", step, code, arg)    step: email | code | done | error
   ("user", email)
   ("settings", {applyOffsets, cardGraphs})
+Codes are translated in QML (harbour-ruuvi-sensors.qml stateText/pairingText);
+arg is "", a string, a [time, count] list, or {code, message} for API errors.
 Refresh policy (08-ui-design.md §8, §13): latest values every 5 min while the
-app runs (also in the background under the cover), 1 min retry when offline, 5 min pause when rate limited; card
-graphs at most every 30 min per sensor.
+app runs (also in the background under the cover), 1 min retry when offline,
+5 min pause when rate limited; card graphs at most every 30 min per sensor.
 """
 import json
 import os
@@ -114,9 +116,9 @@ class Backend:
         if self.cache.get("dense"):
             self._publish(cached=True)
         if self.api.token:
-            self._set_state("loading", "Updating…")
+            self._set_state("loading", "updating")
         else:
-            self._set_state("pairing", "Not signed in")
+            self._set_state("pairing", "not_signed_in")
         self.thread = threading.Thread(target=self._run, daemon=True)
         self.thread.start()
         self.jobs.put(("tick",))         # first refresh now, not after the 15 s idle timeout
@@ -164,7 +166,7 @@ class Backend:
                 getattr(self, "_job_" + job[0])(*job[1:])
             except Exception as e:      # keep the worker alive whatever happens
                 traceback.print_exc()
-                send("pairing", "error", "Internal error: %s" % e)
+                send("pairing", "error", "internal_error", str(e))
 
     def _job_tick(self):
         now = time.time()
@@ -174,7 +176,7 @@ class Backend:
 
     def _job_refresh(self, force):
         if not self.api.token:
-            self._set_state("pairing", "Not signed in")
+            self._set_state("pairing", "not_signed_in")
             return
         if time.time() < self.limited_until:
             return
@@ -201,11 +203,10 @@ class Backend:
             self._api_error(e)
             if self.cache.get("dense"):
                 self._publish(cached=True)
-        except client.NetworkError as e:
+        except client.NetworkError:
             self.next_refresh = time.time() + REFRESH_OFFLINE
             ts = self.cache.get("ts")
-            self._set_state("offline", ("Offline · showing data from %s" % hm(ts)) if ts
-                            else "Offline · no data yet (%s)" % e)
+            self._set_state("offline", "offline_from" if ts else "offline_no_data", hm(ts) if ts else "")
             if self.cache.get("dense"):
                 self._publish(cached=True)
         finally:
@@ -261,7 +262,7 @@ class Backend:
         s = next((x for x in self._sensors() if x.get("sensor") == mac), {})
         if cards.history_days(s) == 0:
             send("history", mac, field, hours, {"buckets": [], "min": "—", "max": "—", "points": 0,
-                                                "note": "No history on this plan"})
+                                                "note": "no_history_plan", "noteDetail": ""})
             return
         send("busy", True)
         try:
@@ -269,48 +270,49 @@ class Backend:
             bh = 1 if hours <= 24 else 6
             r = cards.buckets(pts, field, hours, bh, sensor=s,
                               apply_offsets=self.settings["applyOffsets"])
-            r["note"] = "" if r["points"] >= 2 else "Not enough history yet"
+            r["note"] = "" if r["points"] >= 2 else "not_enough_history"
+            r["noteDetail"] = ""
             send("history", mac, field, hours, r)
         except client.ApiError as e:
             self._api_error(e)
             send("history", mac, field, hours, {"buckets": [], "min": "—", "max": "—", "points": 0,
-                                                "note": e.message})
+                                                "note": "api_error", "noteDetail": e.message})
         except client.NetworkError:
             send("history", mac, field, hours, {"buckets": [], "min": "—", "max": "—", "points": 0,
-                                                "note": "Offline"})
+                                                "note": "offline", "noteDetail": ""})
         finally:
             send("busy", False)
 
     # ------------------------------------------------------------------ sign-in
     def _job_register(self, email):
         if "@" not in email:
-            send("pairing", "error", "Enter your Ruuvi account email.")
+            send("pairing", "error", "enter_email", "")
             return
         try:
             self.api.register(email)
             self.pending_email = email
-            send("pairing", "code", "Code sent. Check your email and enter the 4 characters.")
+            send("pairing", "code", "code_sent", "")
         except client.ApiError as e:
-            send("pairing", "error", self._sign_in_text(e))
+            send("pairing", "error", self._sign_in_code(e), self._api_detail(e))
         except client.NetworkError:
-            send("pairing", "error", "No connection. Check the network and try again.")
+            send("pairing", "error", "no_connection", "")
 
     def _job_verify(self, code):
         if not self.pending_email:
-            send("pairing", "error", "Send a code to your email first.")
+            send("pairing", "error", "send_code_first", "")
             return
         try:
             d = self.api.verify(self.pending_email, code)
             self.email = d.get("email") or self.pending_email
             self._signed_in()
         except client.ApiError as e:
-            send("pairing", "error", self._sign_in_text(e))
+            send("pairing", "error", self._sign_in_code(e), self._api_detail(e))
         except client.NetworkError:
-            send("pairing", "error", "No connection. Check the network and try again.")
+            send("pairing", "error", "no_connection", "")
 
     def _job_token(self, token):
         if not token:
-            send("pairing", "error", "Paste an access token first.")
+            send("pairing", "error", "paste_token_first", "")
             return
         old = self.api.token
         self.api.token = token
@@ -319,18 +321,18 @@ class Backend:
             self._signed_in()
         except client.ApiError as e:
             self.api.token = old
-            send("pairing", "error", "Token not accepted: " + e.message)
+            send("pairing", "error", "token_not_accepted", e.message)
         except client.NetworkError:
             self.api.token = old
-            send("pairing", "error", "No connection. Check the network and try again.")
+            send("pairing", "error", "no_connection", "")
 
     def _signed_in(self):
         self._save_token()
         self.pending_email = None
         if self.email:
             send("user", self.email)
-        send("pairing", "done", "")
-        self._set_state("loading", "Updating…")
+        send("pairing", "done", "done", "")
+        self._set_state("loading", "updating")
         self._job_refresh(True)
 
     def _job_signout(self):
@@ -342,18 +344,22 @@ class Backend:
         self.points = {}
         send("sensors", [], False)
         send("user", "")
-        self._set_state("pairing", "Signed out")
+        self._set_state("pairing", "signed_out")
 
     @staticmethod
-    def _sign_in_text(e):
+    def _api_detail(e):
+        return {"code": e.code, "message": e.message}
+
+    @staticmethod
+    def _sign_in_code(e):
         sub = e.sub_code or ""
         if sub == "ER_SUB_INVALID_CODE":
-            return "That code is wrong. Check the email and try again."
+            return "wrong_code"
         if sub in ("ER_SUB_CODE_USED", "ER_SUB_CODE_EXPIRED"):
-            return "Code used or expired. Send a new one."
+            return "code_used"
         if sub == "ER_SUB_TOO_MANY_ATTEMPTS" or e.throttled:
-            return "Too many attempts. Wait 15 minutes and try again."
-        return e.message or e.code
+            return "too_many_attempts"
+        return "api_error"
 
     # ------------------------------------------------------------------ helpers
     def _save_token(self):
@@ -363,18 +369,17 @@ class Backend:
         if e.unauthorized:
             self.api.token = None
             self.store.remove("token.json")
-            self._set_state("pairing", "Sign-in expired")
+            self._set_state("pairing", "sign_in_expired")
         elif e.throttled:
             self.limited_until = time.time() + REFRESH_LIMITED
             self.next_refresh = self.limited_until
-            self._set_state("limited", "Rate limited · retrying at %s" % hm(self.limited_until))
+            self._set_state("limited", "rate_limited", hm(self.limited_until))
         else:
             self.next_refresh = time.time() + REFRESH_OFFLINE
-            self._set_state("offline", "Error: %s" % e.message)
+            self._set_state("offline", "api_error", self._api_detail(e))
 
     def _ok_state(self):
-        n = len(self._sensors())
-        self._set_state("ok", "Updated %s · %d sensor%s" % (hm(self.cache["ts"]), n, "" if n == 1 else "s"))
+        self._set_state("ok", "updated", [hm(self.cache["ts"]), len(self._sensors())])
 
     def _sensors(self):
         d = self.cache.get("dense")
@@ -393,9 +398,9 @@ class Backend:
             out.append(c)
         send("sensors", cards.sort_cards(out), bool(cached))
 
-    def _set_state(self, name, text):
+    def _set_state(self, name, code, arg=""):
         self.state = name
-        send("state", name, text)
+        send("state", name, code, arg)
 
 
 class DemoApi:
