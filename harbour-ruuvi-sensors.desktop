@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+X-Nemo-Application-Type=silica-qt5
+Name=Ruuvi Sensors
+Name[fi]=Ruuvi-anturit
+Comment=All your Ruuvi sensors at a glance
+Comment[fi]=Kaikki Ruuvi-anturisi yhdellä silmäyksellä
+Icon=harbour-ruuvi-sensors
+Exec=sailfish-qml harbour-ruuvi-sensors
+Categories=Utility;
+
+[X-Sailjail]
+Permissions=Internet
+OrganizationName=harbour-ruuvi-sensors
+ApplicationName=harbour-ruuvi-sensors

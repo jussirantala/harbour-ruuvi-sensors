@@ -19,7 +19,7 @@ import urllib.parse
 import urllib.request
 
 BASE = "https://network.ruuvi.com"
-USER_AGENT = "harbour-ruuvisail/0.1 (Sailfish OS)"
+USER_AGENT = "harbour-ruuvi-sensors/0.2 (Sailfish OS)"
 TIMEOUT = 15
 RETRIES = 2
 RETRY_WAIT = 5

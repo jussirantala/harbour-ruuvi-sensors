@@ -1,11 +1,11 @@
-Name:       harbour-ruuvisail
+Name:       harbour-ruuvi-sensors
 Summary:    All your Ruuvi sensors at a glance
 Version:    0.1.0
 Release:    1
 Group:      Applications/Utilities
 License:    PolyForm-Noncommercial-1.0.0
 BuildArch:  noarch
-URL:        https://github.com/jussirantala/harbour-ruuvisail
+URL:        https://github.com/jussirantala/harbour-ruuvi-sensors
 Source0:    %{name}-%{version}.tar.gz
 Requires:   sailfishsilica-qt5 >= 0.10.9
 Requires:   libsailfishapp-launcher

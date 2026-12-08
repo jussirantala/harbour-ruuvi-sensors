@@ -95,7 +95,7 @@ def main():
     for s in SIZES:
         d = os.path.join(outdir, "%dx%d" % (s, s))
         os.makedirs(d, exist_ok=True)
-        png(os.path.join(d, "harbour-ruuvisail.png"), s, s, render(s))
+        png(os.path.join(d, "harbour-ruuvi-sensors.png"), s, s, render(s))
 
 
 if __name__ == "__main__":

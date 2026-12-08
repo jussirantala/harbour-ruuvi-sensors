@@ -1,4 +1,4 @@
-"""PyOtherSide backend for Ruuvisail.
+"""PyOtherSide backend for Ruuvi Sensors.
 
 One worker thread does all network I/O, one request at a time. QML calls the
 public methods (they only queue work); results come back as events:
@@ -29,7 +29,7 @@ import cards
 import client
 from decode import dedupe, try_decode
 
-APP = "harbour-ruuvisail"
+APP = "harbour-ruuvi-sensors"
 DATA_DIR = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"),
                         APP, APP)
 REFRESH_OK = 300
@@ -398,7 +398,7 @@ class Backend:
 
 
 class DemoApi:
-    """RUUVISAIL_DEMO=1 or an empty DEMO file in the data dir (sailjail drops env): fixture data from the format docs, no network. For screenshots and UI tests."""
+    """RUUVI_SENSORS_DEMO=1 or an empty DEMO file in the data dir (sailjail drops env): fixture data from the format docs, no network. For screenshots and UI tests."""
 
     def __init__(self):
         self.token = "demo"
@@ -454,4 +454,4 @@ class DemoApi:
 
 
 backend = Backend(api=DemoApi(), store=Store(os.path.join(DATA_DIR, "demo"))) \
-    if os.environ.get("RUUVISAIL_DEMO") or os.path.exists(os.path.join(DATA_DIR, "DEMO")) else Backend()
+    if os.environ.get("RUUVI_SENSORS_DEMO") or os.path.exists(os.path.join(DATA_DIR, "DEMO")) else Backend()

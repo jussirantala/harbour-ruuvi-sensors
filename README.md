@@ -1,4 +1,4 @@
-# Ruuvisail
+# Ruuvi Sensors
 
 A read-only Sailfish OS client that shows every Ruuvi sensor in your Ruuvi Cloud account on one screen.
 
@@ -7,12 +7,12 @@ A read-only Sailfish OS client that shows every Ruuvi sensor in your Ruuvi Cloud
 
 Main page (one card per sensor) and detail page (one sensor over 7 days).
 
-Ruuvisail uses the [Ruuvi Cloud User API](https://ruuvi.com/gwdocs/), not a local Ruuvi Gateway, so no
+Ruuvi Sensors uses the [Ruuvi Cloud User API](https://ruuvi.com/gwdocs/), not a local Ruuvi Gateway, so no
 gateway is needed. Nothing is sent to your sensors and nothing changes in your Ruuvi account.
 Not affiliated with Ruuvi Innovations. Sensor data is theirs, this app is mine.
 
 [Ruuvi Station](https://ruuvi.com/) is the better choice for alert configuration, calibration editing
-or history export. Ruuvisail is for seeing a whole account at a glance.
+or history export. Ruuvi Sensors is for seeing a whole account at a glance.
 
 ## Features
 
@@ -25,15 +25,15 @@ or history export. Ruuvisail is for seeing a whole account at a glance.
 
 ## Install
 
-Download `harbour-ruuvisail-<version>-1.noarch.rpm` from
-[Releases](https://github.com/jussirantala/harbour-ruuvisail/releases) and install it on the phone:
+Download `harbour-ruuvi-sensors-<version>-1.noarch.rpm` from
+[Releases](https://github.com/jussirantala/harbour-ruuvi-sensors/releases) and install it on the phone:
 
 ```
-devel-su rpm -Uvh harbour-ruuvisail-0.1.0-1.noarch.rpm
+devel-su rpm -Uvh harbour-ruuvi-sensors-0.2.0-1.noarch.rpm
 ```
 
-The package is `noarch` (QML and Python only), so one RPM works on aarch64, armv7hl and i486.
-The RPM pulls in `sailfishsilica-qt5`, `libsailfishapp-launcher` and
+The package is `noarch` (QML, Python and translations only), so one RPM works on aarch64, armv7hl and
+i486. The RPM pulls in `sailfishsilica-qt5`, `libsailfishapp-launcher` and
 `pyotherside-qml-plugin-python3-qt5`.
 
 ### Build
@@ -52,7 +52,7 @@ Sign in with the email of your Ruuvi account and the 4-character code Ruuvi send
 paste an existing Ruuvi Cloud User API access token ("Or use an access token").
 
 The token, account email and last downloaded sensor data are stored in
-`~/.local/share/harbour-ruuvisail/harbour-ruuvisail/`, every file with mode 0600. "Sign out" in
+`~/.local/share/harbour-ruuvi-sensors/harbour-ruuvi-sensors/`, every file with mode 0600. "Sign out" in
 Settings deletes the token and cached data on the phone; the session stays in your Ruuvi account until
 it expires. If Ruuvi rejects the token (HTTP 401), the app forgets it and asks you to sign in again.
 
@@ -60,7 +60,8 @@ it expires. If Ruuvi rejects the token (HTTP 401), the app forgets it and asks y
 
 | Situation | Behaviour |
 |---|---|
-| Foreground | Latest values fetched at start, then every 5 minutes; no polling in the background |
+| Foreground | Latest values fetched at start, then every 5 minutes |
+| Background (cover visible) | Polling continues every 5 minutes while the app is running |
 | Offline or server error | Last data stays on screen marked CACHED; retry after 1 minute; data older than 1 hour is marked STALE |
 | Rate limited (HTTP 429) | Pauses for 5 minutes and shows until when |
 | "24 h graph on cards" on | Each sensor's history fetched at most every 30 minutes |
@@ -71,8 +72,8 @@ it expires. If Ruuvi rejects the token (HTTP 401), the app forgets it and asks y
 ### Demo mode
 
 To try the UI without an account, create an empty file named `DEMO` in
-`~/.local/share/harbour-ruuvisail/harbour-ruuvisail/` and start the app. Outside sailjail,
-`RUUVISAIL_DEMO=1` in the environment also works. Demo mode shows fixture sensors built from the format
+`~/.local/share/harbour-ruuvi-sensors/harbour-ruuvi-sensors/` and start the app. Outside sailjail,
+`RUUVI_SENSORS_DEMO=1` in the environment also works. Demo mode shows fixture sensors built from the format
 documentation test vectors, makes no network requests, and keeps its data in a `demo/` subdirectory.
 Delete the file to return to the real account.
 
@@ -112,6 +113,7 @@ All network work and decoding happen in Python; QML only draws and keeps state. 
 | Path | What |
 |---|---|
 | `qml/` | Silica UI, ES5-only (Qt 5.6), no QtCharts or Canvas |
+| `translations/` | Qt `.ts` sources (English template + Finnish); compiled to `.qm` at package build |
 | `python/decode.py` | RAWv2 (05), Cut-RAWv2 (C5), Format 6 (06), Extended v1 (E1) |
 | `python/cards.py` | Sensor → display-ready dict, calibration, bucketing |
 | `python/client.py` | Bearer auth, one request at a time, retry rules |
@@ -139,7 +141,7 @@ builds the RPM in the Sailfish OS 4.6.0.13 Platform SDK image and publishes a Gi
 RPM attached:
 
 ```
-git tag v0.1.0 && git push origin v0.1.0
+git tag v0.2.0 && git push origin v0.2.0
 ```
 
 ## Contributing

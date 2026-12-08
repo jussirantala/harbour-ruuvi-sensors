@@ -62,7 +62,7 @@ Page {
                 wrapMode: Text.Wrap
                 font.pixelSize: Theme.fontSizeSmall
                 color: Theme.secondaryHighlightColor
-                text: qsTr("Ruuvisail 0.1 shows all Ruuvi sensors of your Ruuvi Cloud account. Read-only. Not affiliated with Ruuvi Innovations.")
+                text: qsTr("Ruuvi Sensors shows all Ruuvi sensors of your Ruuvi Cloud account. Read-only. Not affiliated with Ruuvi Innovations.")
             }
         }
 
