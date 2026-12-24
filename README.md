@@ -29,7 +29,7 @@ Download `harbour-ruuvi-sensors-<version>-1.noarch.rpm` from
 [Releases](https://github.com/jussirantala/harbour-ruuvi-sensors/releases) and install it on the phone:
 
 ```
-devel-su rpm -Uvh harbour-ruuvi-sensors-0.2.0-1.noarch.rpm
+devel-su rpm -Uvh harbour-ruuvi-sensors-0.2.1-1.noarch.rpm
 ```
 
 The package is `noarch` (QML, Python and translations only), so one RPM works on aarch64, armv7hl and
@@ -141,7 +141,7 @@ builds the RPM in the Sailfish OS 4.6.0.13 Platform SDK image and publishes a Gi
 RPM attached:
 
 ```
-git tag v0.2.0 && git push origin v0.2.0
+git tag v0.2.1 && git push origin v0.2.1
 ```
 
 ## Contributing
