@@ -106,6 +106,12 @@ class ClientTest(unittest.TestCase):
             client.Client(opener=o).register("a@b.c")
         self.assertEqual(len(o.seen), 1)
 
+    def test_verify_not_retried(self):
+        o = opener((503, {}), (200, {"result": "success", "data": {"accessToken": "T"}}))
+        with self.assertRaises(client.NetworkError):
+            client.Client(opener=o).verify("a@b.c", "abcd")
+        self.assertEqual(len(o.seen), 1)
+
     def test_server_error_retried_then_given_up(self):
         o = opener((502, {}))
         with self.assertRaises(client.NetworkError):
