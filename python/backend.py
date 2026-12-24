@@ -84,6 +84,12 @@ class Store:
             pass
 
 
+def _email_of(record):
+    """The account email from a /user, /verify or token.json record, or None if it is missing or not text."""
+    email = record.get("email") if isinstance(record, dict) else None
+    return email if isinstance(email, str) and email else None
+
+
 class Backend:
     def __init__(self, store=None, api=None):
         self.store = store or Store()
@@ -108,7 +114,7 @@ class Backend:
         tok = self.store.load("token.json", {})
         if tok.get("token"):
             self.api.token = tok["token"]
-        self.email = tok.get("email")
+        self.email = _email_of(tok)
         self.cache.update(self.store.load("cache.json", {}))
         send("settings", self.settings)
         if self.email:
@@ -202,7 +208,7 @@ class Backend:
             dense = self.api.sensors_dense()
             if not self.email:
                 try:
-                    self.email = (self.api.user() or {}).get("email")
+                    self.email = _email_of(self.api.user())
                     if self.email:
                         self._save_token()
                         send("user", self.email)
@@ -321,7 +327,7 @@ class Backend:
             return
         try:
             d = self.api.verify(self.pending_email, code)
-            self.email = d.get("email") or self.pending_email
+            self.email = _email_of(d) or self.pending_email
             self._signed_in()
         except client.ApiError as e:
             send("pairing", "error", self._sign_in_code(e), self._api_detail(e))
@@ -335,7 +341,7 @@ class Backend:
         old = self.api.token
         self.api.token = token
         try:
-            self.email = (self.api.user() or {}).get("email")
+            self.email = _email_of(self.api.user())
             self._signed_in()
         except client.ApiError as e:
             self.api.token = old
@@ -343,6 +349,9 @@ class Backend:
         except client.NetworkError:
             self.api.token = old
             send("pairing", "error", "no_connection", "")
+        except Exception:
+            self.api.token = old
+            raise
 
     def _signed_in(self):
         self._save_token()

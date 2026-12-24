@@ -285,6 +285,22 @@ class BackendTest(unittest.TestCase):
         self.b.set_setting("applyOffsets", False)
         self.assertEqual(self.b.jobs.get_nowait(), ("refresh", True))
 
+    def test_odd_user_answers(self):
+        self.api.token = "T"
+        for odd in ("x", ["a"], {"email": 5}, None):
+            self.api.user = lambda odd=odd: odd
+            self.b.email = None
+            self.b._job_refresh(True)
+            self.assertEqual(self.ev("state")[-1][1], "ok")
+            self.assertIsNone(self.b.email)
+
+    def test_token_sign_in_with_odd_user_answer_restores_token(self):
+        self.api.token = "OLD"
+        self.api.user = lambda: (_ for _ in ()).throw(ValueError("boom"))
+        with self.assertRaises(ValueError):
+            self.b._job_token("NEW")
+        self.assertEqual(self.api.token, "OLD")
+
     def test_bad_token_keeps_old_one(self):
         self.api.token = "OLD"
         self.api.fail = client.ApiError(401, "ER_UNAUTHORIZED", "Bad token")
