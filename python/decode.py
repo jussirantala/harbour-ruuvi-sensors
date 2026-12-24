@@ -92,6 +92,8 @@ def find_payload(raw):
             raw = bytes.fromhex(s)
         except ValueError:
             raise DecodeError("not hex")
+    if not isinstance(raw, (bytes, bytearray)):
+        raise DecodeError("not a string or bytes")
     raw = bytes(raw)
     if raw and raw[0] in _LEN and len(raw) >= _LEN[raw[0]]:
         return raw[:_LEN[raw[0]]]
