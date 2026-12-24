@@ -66,7 +66,7 @@ it expires. If Ruuvi rejects the token (HTTP 401), the app forgets it and asks y
 | Rate limited (HTTP 429) | Pauses for 5 minutes and shows until when |
 | "24 h graph on cards" on | Each sensor's history fetched at most every 30 minutes |
 | Detail page | Fetches 24 h or 7 days on demand |
-| Calibration | Offsets from Ruuvi Station applied by default; can be switched off in Settings |
+| Calibration | Offsets from Ruuvi Station applied by default; can be switched off in Settings (card graphs are rebuilt right away) |
 | Timeouts | Requests time out after 15 s; reads are retried twice, the sign-in code request and code check are not (a repeat would mail a second code or use up the code) |
 
 ### Demo mode
