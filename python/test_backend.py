@@ -294,6 +294,15 @@ class BackendTest(unittest.TestCase):
             self.assertEqual(self.ev("state")[-1][1], "ok")
             self.assertIsNone(self.b.email)
 
+    def test_user_network_error_keeps_fresh_sensors(self):
+        self.api.token = "T"
+        def down():
+            raise client.NetworkError("down")
+        self.api.user = down
+        self.b._job_refresh(True)
+        self.assertEqual(self.ev("state")[-1][1], "ok")
+        self.assertEqual(len(self.b.cache["dense"]["sensors"]), 1)
+
     def test_token_sign_in_with_odd_user_answer_restores_token(self):
         self.api.token = "OLD"
         self.api.user = lambda: (_ for _ in ()).throw(ValueError("boom"))

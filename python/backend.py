@@ -212,8 +212,8 @@ class Backend:
                     if self.email:
                         self._save_token()
                         send("user", self.email)
-                except client.ApiError:
-                    pass
+                except (client.ApiError, client.NetworkError):
+                    pass                # the email is optional; keep the fresh sensors
             self.cache["dense"] = dense
             self.cache["ts"] = int(time.time())
             self.store.save("cache.json", self.cache)
