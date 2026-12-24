@@ -52,7 +52,7 @@ Page {
                 inputMethodHints: Qt.ImhEmailCharactersOnly | Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText
                 EnterKey.enabled: text.indexOf("@") > 0 && !page.waiting
                 EnterKey.iconSource: "image://theme/icon-m-enter-next"
-                EnterKey.onClicked: sendButton.clicked(null)
+                EnterKey.onClicked: if (sendButton.enabled) sendButton.clicked(null)
             }
 
             Button {
@@ -78,7 +78,7 @@ Page {
                 validator: RegExpValidator { regExp: /^[A-Za-z0-9]{0,4}$/ }
                 EnterKey.enabled: text.length === 4 && !page.waiting
                 EnterKey.iconSource: "image://theme/icon-m-enter-accept"
-                EnterKey.onClicked: verifyButton.clicked(null)
+                EnterKey.onClicked: if (verifyButton.enabled) verifyButton.clicked(null)
             }
 
             Button {
@@ -119,7 +119,7 @@ Page {
                 placeholderText: label
                 EnterKey.enabled: text.length > 0 && !page.waiting
                 EnterKey.iconSource: "image://theme/icon-m-enter-accept"
-                EnterKey.onClicked: tokenButton.clicked(null)
+                EnterKey.onClicked: if (tokenButton.enabled) tokenButton.clicked(null)
             }
 
             Button {
