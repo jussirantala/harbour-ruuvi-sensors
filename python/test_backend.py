@@ -242,6 +242,49 @@ class BackendTest(unittest.TestCase):
         self.assertEqual(state[2], "updated")
         self.assertEqual(state[3][1], 0)                         # 0 sensors
 
+    def test_malformed_measurements_and_alerts(self):
+        self.api.token = "T"
+        bad = dense()
+        bad["sensors"][0]["measurements"] = 5
+        bad["sensors"][0]["alerts"] = 7
+        worse = dense()["sensors"][0]
+        worse["sensor"] = "X"
+        worse["measurements"] = [{"timestamp": int(time.time()), "data": -1}]
+        bad["sensors"].append(worse)
+        self.api.sensors_dense = lambda: bad
+        self.b._job_refresh(True)
+        self.assertEqual(self.ev("state")[-1][1], "ok")
+        self.assertEqual(len(self.ev("sensors")[-1][1]), 2)
+
+    def test_start_survives_unusable_cache(self):
+        self.b.store.save("cache.json", {"dense": {"sensors": [{"sensor": "A", "measurements": 5}]},
+                                         "ts": 1, "sparks": 3})
+        self.b.start()
+        self.assertIsNotNone(self.b.thread)
+        self.assertIsNone(self.b.cache["dense"])
+
+    def test_history_with_bad_points_shape(self):
+        self.api.token = "T"
+        self.b._job_refresh(True)
+        self.api.history = lambda *a, **k: {"measurements": 5}
+        self.b._job_history("CB:B8:33:4C:88:4F", "temperature", 168)
+        self.assertEqual(self.ev("history")[-1][4]["note"], "not_enough_history")
+
+    def test_internal_errors_go_to_the_right_screen(self):
+        self.b._internal_error(("verify", "ABCD"), ValueError("boom"))
+        self.assertEqual(self.events[-1][:3], ("pairing", "error", "internal_error"))
+        self.b._internal_error(("history", "M", "temperature", 24), ValueError("boom"))
+        self.assertEqual(self.ev("history")[-1][4]["note"], "api_error")
+        self.b._internal_error(("refresh", True), ValueError("boom"))
+        self.assertEqual(self.ev("state")[-1][1:3], ("offline", "api_error"))
+
+    def test_offsets_setting_queues_refresh(self):
+        self.api.token = "T"
+        self.b.set_setting("cardGraphs", False)
+        self.assertTrue(self.b.jobs.empty())
+        self.b.set_setting("applyOffsets", False)
+        self.assertEqual(self.b.jobs.get_nowait(), ("refresh", True))
+
     def test_bad_token_keeps_old_one(self):
         self.api.token = "OLD"
         self.api.fail = client.ApiError(401, "ER_UNAUTHORIZED", "Bad token")

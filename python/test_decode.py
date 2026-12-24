@@ -8,6 +8,12 @@ from decode import decode, dedupe, find_payload, try_decode
 MAC = "CB:B8:33:4C:88:4F"
 
 
+class NonTextPayload(unittest.TestCase):
+    def test_numbers_and_lists_are_not_payloads(self):
+        for raw in (-1, 10 ** 30, [300], 5.5, {"a": 1}):
+            self.assertIsNone(try_decode(raw))
+
+
 class RawV2(unittest.TestCase):
     def test_valid(self):
         d = decode("0512FC5394C37C0004FFFC040CAC364200CDCBB8334C884F")

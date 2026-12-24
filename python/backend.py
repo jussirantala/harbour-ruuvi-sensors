@@ -11,7 +11,7 @@ public methods (they only queue work); results come back as events:
   ("settings", {applyOffsets, cardGraphs})
 Codes are translated in QML (harbour-ruuvi-sensors.qml stateText/pairingText);
 arg is "", a string, a [time, count] list, or {code, message} for API errors.
-Refresh policy (08-ui-design.md §8, §13): latest values every 5 min while the
+Refresh policy: latest values every 5 min while the
 app runs (also in the background under the cover), 1 min retry when offline,
 5 min pause when rate limited; card graphs at most every 30 min per sensor.
 """
@@ -114,7 +114,12 @@ class Backend:
         if self.email:
             send("user", self.email)
         if self.cache.get("dense"):
-            self._publish(cached=True)
+            try:
+                self._publish(cached=True)
+            except Exception:           # unusable cache must not stop the app from starting
+                traceback.print_exc()
+                self.cache = {"dense": None, "ts": 0, "sparks": {}}
+                self.store.remove("cache.json")
         if self.api.token:
             self._set_state("loading", "updating")
         else:
@@ -151,6 +156,8 @@ class Backend:
             send("settings", self.settings)
             if self.cache.get("dense"):
                 self._publish(cached=self.state != "ok")
+            if key == "applyOffsets" and self.api.token:
+                self.jobs.put(("refresh", True))    # card graphs were computed with the old setting
 
     def sign_out(self):
         self.jobs.put(("signout",))
@@ -166,7 +173,17 @@ class Backend:
                 getattr(self, "_job_" + job[0])(*job[1:])
             except Exception as e:      # keep the worker alive whatever happens
                 traceback.print_exc()
-                send("pairing", "error", "internal_error", str(e))
+                self._internal_error(job, e)
+
+    def _internal_error(self, job, e):
+        if job[0] in ("register", "verify", "token"):
+            send("pairing", "error", "internal_error", str(e))
+        elif job[0] == "history":
+            send("history", job[1], job[2], job[3], {"buckets": [], "min": "—", "max": "—", "points": 0,
+                                                     "note": "api_error", "noteDetail": str(e)})
+        elif job[0] in ("refresh", "tick"):
+            self.next_refresh = time.time() + REFRESH_OFFLINE
+            self._set_state("offline", "api_error", {"code": "internal_error", "message": str(e)})
 
     def _job_tick(self):
         now = time.time()
@@ -247,7 +264,8 @@ class Backend:
             return have[2]
         d = self.api.history(mac, now - hours * 3600, limit=HISTORY_LIMIT)
         pts = []
-        for m in (d if isinstance(d, dict) else {}).get("measurements") or []:
+        measurements = d.get("measurements") if isinstance(d, dict) else None
+        for m in measurements if isinstance(measurements, list) else []:
             if not isinstance(m, dict):
                 continue
             dec = try_decode(m.get("data") or "")
