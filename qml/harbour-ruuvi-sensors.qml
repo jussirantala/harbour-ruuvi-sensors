@@ -6,7 +6,7 @@ import "pages"
 ApplicationWindow {
     id: app
 
-    // pairing | loading | ok | offline | limited   (08-ui-design.md §8)
+    // pairing | loading | ok | offline | limited
     property string appState: "loading"
     property string stateText: ""
     property bool busy: false

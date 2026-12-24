@@ -1,7 +1,7 @@
 import QtQuick 2.0
 import Sailfish.Silica 1.0
 
-// One sensor; layout scales with the number of fields (08-ui-design.md §5).
+// One sensor; layout scales with the number of fields.
 ListItem {
     id: item
 
