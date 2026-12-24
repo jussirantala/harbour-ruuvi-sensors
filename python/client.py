@@ -48,11 +48,18 @@ class NetworkError(Exception):
     """No usable answer: DNS, connection, TLS, timeout, or repeated 5xx."""
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """The API never redirects; refusing keeps the bearer token from following one elsewhere."""
+
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
 class Client:
     def __init__(self, token=None, base=BASE, opener=None):
         self.token = token
         self.base = base.rstrip("/")
-        self._open = opener or urllib.request.urlopen
+        self._open = opener or urllib.request.build_opener(_NoRedirect).open
 
     # ------------------------------------------------------------------ low level
     def request(self, method, path, params=None, body=None, auth=True):
