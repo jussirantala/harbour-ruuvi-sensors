@@ -1,7 +1,7 @@
 import QtQuick 2.0
 import Sailfish.Silica 1.0
 
-// Sign in: email -> 4-character code, or paste an existing access token. 08-ui-design.md §10
+// Sign in: email -> 4-character code, or paste an existing access token.
 Page {
     id: page
     objectName: "pairingPage"
@@ -50,7 +50,7 @@ Page {
                 label: qsTr("Email")
                 placeholderText: label
                 inputMethodHints: Qt.ImhEmailCharactersOnly | Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText
-                EnterKey.enabled: text.indexOf("@") > 0
+                EnterKey.enabled: text.indexOf("@") > 0 && !page.waiting
                 EnterKey.iconSource: "image://theme/icon-m-enter-next"
                 EnterKey.onClicked: sendButton.clicked(null)
             }
@@ -76,7 +76,7 @@ Page {
                 font.capitalization: Font.AllUppercase
                 inputMethodHints: Qt.ImhNoPredictiveText | Qt.ImhPreferUppercase
                 validator: RegExpValidator { regExp: /^[A-Za-z0-9]{0,4}$/ }
-                EnterKey.enabled: text.length === 4
+                EnterKey.enabled: text.length === 4 && !page.waiting
                 EnterKey.iconSource: "image://theme/icon-m-enter-accept"
                 EnterKey.onClicked: verifyButton.clicked(null)
             }
@@ -117,7 +117,7 @@ Page {
                 width: parent.width
                 label: qsTr("Access token")
                 placeholderText: label
-                EnterKey.enabled: text.length > 0
+                EnterKey.enabled: text.length > 0 && !page.waiting
                 EnterKey.iconSource: "image://theme/icon-m-enter-accept"
                 EnterKey.onClicked: tokenButton.clicked(null)
             }
