@@ -1,7 +1,7 @@
 import QtQuick 2.0
 import Sailfish.Silica 1.0
 
-// Repeater + Rectangle bar chart (no QtCharts / Canvas on Qt 5.6).  08-ui-design.md §6
+// Repeater + Rectangle bar chart (no QtCharts / Canvas on Qt 5.6).
 Item {
     id: root
 

@@ -11,7 +11,7 @@ public methods (they only queue work); results come back as events:
   ("settings", {applyOffsets, cardGraphs})
 Codes are translated in QML (harbour-ruuvi-sensors.qml stateText/pairingText);
 arg is "", a string, a [time, count] list, or {code, message} for API errors.
-Refresh policy (08-ui-design.md §8, §13): latest values every 5 min while the
+Refresh policy: latest values every 5 min while the
 app runs (also in the background under the cover), 1 min retry when offline,
 5 min pause when rate limited; card graphs at most every 30 min per sensor.
 """
@@ -84,6 +84,12 @@ class Store:
             pass
 
 
+def _email_of(record):
+    """The account email from a /user, /verify or token.json record, or None if it is missing or not text."""
+    email = record.get("email") if isinstance(record, dict) else None
+    return email if isinstance(email, str) and email else None
+
+
 class Backend:
     def __init__(self, store=None, api=None):
         self.store = store or Store()
@@ -108,13 +114,18 @@ class Backend:
         tok = self.store.load("token.json", {})
         if tok.get("token"):
             self.api.token = tok["token"]
-        self.email = tok.get("email")
+        self.email = _email_of(tok)
         self.cache.update(self.store.load("cache.json", {}))
         send("settings", self.settings)
         if self.email:
             send("user", self.email)
         if self.cache.get("dense"):
-            self._publish(cached=True)
+            try:
+                self._publish(cached=True)
+            except Exception:           # unusable cache must not stop the app from starting
+                traceback.print_exc()
+                self.cache = {"dense": None, "ts": 0, "sparks": {}}
+                self.store.remove("cache.json")
         if self.api.token:
             self._set_state("loading", "updating")
         else:
@@ -151,6 +162,8 @@ class Backend:
             send("settings", self.settings)
             if self.cache.get("dense"):
                 self._publish(cached=self.state != "ok")
+            if key == "applyOffsets" and self.api.token:
+                self.jobs.put(("refresh", True))    # card graphs were computed with the old setting
 
     def sign_out(self):
         self.jobs.put(("signout",))
@@ -166,7 +179,17 @@ class Backend:
                 getattr(self, "_job_" + job[0])(*job[1:])
             except Exception as e:      # keep the worker alive whatever happens
                 traceback.print_exc()
-                send("pairing", "error", "internal_error", str(e))
+                self._internal_error(job, e)
+
+    def _internal_error(self, job, e):
+        if job[0] in ("register", "verify", "token"):
+            send("pairing", "error", "internal_error", str(e))
+        elif job[0] == "history":
+            send("history", job[1], job[2], job[3], {"buckets": [], "min": "—", "max": "—", "points": 0,
+                                                     "note": "api_error", "noteDetail": str(e)})
+        elif job[0] in ("refresh", "tick"):
+            self.next_refresh = time.time() + REFRESH_OFFLINE
+            self._set_state("offline", "api_error", {"code": "internal_error", "message": str(e)})
 
     def _job_tick(self):
         now = time.time()
@@ -185,12 +208,12 @@ class Backend:
             dense = self.api.sensors_dense()
             if not self.email:
                 try:
-                    self.email = (self.api.user() or {}).get("email")
+                    self.email = _email_of(self.api.user())
                     if self.email:
                         self._save_token()
                         send("user", self.email)
-                except client.ApiError:
-                    pass
+                except (client.ApiError, client.NetworkError):
+                    pass                # the email is optional; keep the fresh sensors
             self.cache["dense"] = dense
             self.cache["ts"] = int(time.time())
             self.store.save("cache.json", self.cache)
@@ -247,7 +270,8 @@ class Backend:
             return have[2]
         d = self.api.history(mac, now - hours * 3600, limit=HISTORY_LIMIT)
         pts = []
-        for m in (d if isinstance(d, dict) else {}).get("measurements") or []:
+        measurements = d.get("measurements") if isinstance(d, dict) else None
+        for m in measurements if isinstance(measurements, list) else []:
             if not isinstance(m, dict):
                 continue
             dec = try_decode(m.get("data") or "")
@@ -303,7 +327,7 @@ class Backend:
             return
         try:
             d = self.api.verify(self.pending_email, code)
-            self.email = d.get("email") or self.pending_email
+            self.email = _email_of(d) or self.pending_email
             self._signed_in()
         except client.ApiError as e:
             send("pairing", "error", self._sign_in_code(e), self._api_detail(e))
@@ -317,7 +341,7 @@ class Backend:
         old = self.api.token
         self.api.token = token
         try:
-            self.email = (self.api.user() or {}).get("email")
+            self.email = _email_of(self.api.user())
             self._signed_in()
         except client.ApiError as e:
             self.api.token = old
@@ -325,6 +349,9 @@ class Backend:
         except client.NetworkError:
             self.api.token = old
             send("pairing", "error", "no_connection", "")
+        except Exception:
+            self.api.token = old
+            raise
 
     def _signed_in(self):
         self._save_token()

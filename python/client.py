@@ -48,14 +48,21 @@ class NetworkError(Exception):
     """No usable answer: DNS, connection, TLS, timeout, or repeated 5xx."""
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """The API never redirects; refusing keeps the bearer token from following one elsewhere."""
+
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
 class Client:
     def __init__(self, token=None, base=BASE, opener=None):
         self.token = token
         self.base = base.rstrip("/")
-        self._open = opener or urllib.request.urlopen
+        self._open = opener or urllib.request.build_opener(_NoRedirect).open
 
     # ------------------------------------------------------------------ low level
-    def request(self, method, path, params=None, body=None, auth=True):
+    def request(self, method, path, params=None, body=None, auth=True, retry=True):
         url = self.base + path
         if params:
             q = {k: ("true" if v is True else "false" if v is False else v)
@@ -69,7 +76,7 @@ class Client:
         if auth and self.token:
             headers["Authorization"] = "Bearer " + self.token
         last = None
-        for attempt in range(RETRIES + 1 if method == "GET" else 1):
+        for attempt in range(RETRIES + 1 if method == "GET" and retry else 1):
             if attempt:
                 time.sleep(RETRY_WAIT)
             req = urllib.request.Request(url, data=data, headers=headers, method=method)
@@ -109,7 +116,8 @@ class Client:
         return self.request("POST", "/register", body={"email": email}, auth=False)
 
     def verify(self, email, code):
-        d = self.request("GET", "/verify", {"token": code.strip(), "email": email}, auth=False)
+        d = self.request("GET", "/verify", {"token": code.strip(), "email": email}, auth=False,
+                         retry=False)
         if not isinstance(d, dict) or not d.get("accessToken"):
             raise ApiError(200, "ER_BAD_RESPONSE", "No access token in the answer")
         self.token = d["accessToken"]

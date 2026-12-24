@@ -1,4 +1,4 @@
-"""Turn Ruuvi Cloud records into display-ready card dicts (see 08-ui-design.md §5, §13).
+"""Turn Ruuvi Cloud records into display-ready card dicts.
 
 QML gets strings and number arrays only; all formatting lives here.
 Pure functions, no I/O, unit-tested in test_cards.py.
@@ -88,7 +88,8 @@ def calibrate(decoded, sensor, apply_offsets):
 def latest(sensor):
     """(timestamp, decoded, measurement) of the newest decodable measurement, or (None, None, None)."""
     best = (None, None, None)
-    for m in sensor.get("measurements") or []:
+    measurements = sensor.get("measurements")
+    for m in measurements if isinstance(measurements, list) else []:
         if not isinstance(m, dict):
             continue
         d = try_decode(m.get("data") or "")
@@ -149,7 +150,9 @@ def make_card(sensor, my_email=None, apply_offsets=True, spark=None):
     fields = FIELDS_BY_FORMAT.get(fmt_id, ["temperature", "humidity", "pressure"])
     d = calibrate(raw, sensor, apply_offsets) if raw else {}
 
-    alerts = [_alert_text(a) for a in (sensor.get("alerts") or []) if isinstance(a, dict)]
+    raw_alerts = sensor.get("alerts")
+    alerts = [_alert_text(a) for a in (raw_alerts if isinstance(raw_alerts, list) else [])
+              if isinstance(a, dict)]
     chips = []
     if any(a["triggered"] for a in alerts):
         chips.append("ALERT")

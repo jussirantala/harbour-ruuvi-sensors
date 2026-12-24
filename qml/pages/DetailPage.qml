@@ -1,7 +1,7 @@
 import QtQuick 2.0
 import Sailfish.Silica 1.0
 
-// One sensor: chosen field over 24 h / 7 d, every value, diagnostics, alerts. 08-ui-design.md §9
+// One sensor: chosen field over 24 h / 7 d, every value, diagnostics, alerts.
 Page {
     id: page
     allowedOrientations: Orientation.All

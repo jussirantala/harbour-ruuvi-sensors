@@ -5,6 +5,7 @@ import json
 import socket
 import unittest
 import urllib.error
+import urllib.request
 
 import client
 
@@ -41,6 +42,11 @@ def opener(*answers):
 
 
 class ClientTest(unittest.TestCase):
+    def test_default_opener_refuses_redirects(self):
+        handler = next(h for h in client.Client()._open.__self__.handlers
+                       if isinstance(h, urllib.request.HTTPRedirectHandler))
+        self.assertIsNone(handler.redirect_request(None, None, 302, "Found", {}, "http://evil.example/"))
+
     def test_success_and_auth_header(self):
         o = opener((200, {"result": "success", "data": {"sensors": []}}))
         c = client.Client("TOK", opener=o)
@@ -98,6 +104,12 @@ class ClientTest(unittest.TestCase):
         o = opener(urllib.error.URLError("down"))
         with self.assertRaises(client.NetworkError):
             client.Client(opener=o).register("a@b.c")
+        self.assertEqual(len(o.seen), 1)
+
+    def test_verify_not_retried(self):
+        o = opener((503, {}), (200, {"result": "success", "data": {"accessToken": "T"}}))
+        with self.assertRaises(client.NetworkError):
+            client.Client(opener=o).verify("a@b.c", "abcd")
         self.assertEqual(len(o.seen), 1)
 
     def test_server_error_retried_then_given_up(self):
