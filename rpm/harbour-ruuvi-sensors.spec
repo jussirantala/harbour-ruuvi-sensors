@@ -1,6 +1,6 @@
 Name:       harbour-ruuvi-sensors
 Summary:    All your Ruuvi sensors at a glance
-Version:    0.2.0
+Version:    0.2.1
 Release:    1
 Group:      Applications/Utilities
 License:    PolyForm-Noncommercial-1.0.0
